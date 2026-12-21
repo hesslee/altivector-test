@@ -1,0 +1,414 @@
+# 관리자(hesslee) 가 직접 해야 하는 작업
+
+이 문서는 **심사기관용이 아니라 저장소 관리자용**입니다.
+테스트 키트 자체는 만들어져 있고 로컬에서 동작을 확인했지만, 아래 작업은 계정 권한·공개 여부 결정이 필요해서 직접 해야 합니다.
+
+- 위에서부터 순서대로 진행하면 됩니다.
+- 명령은 한 줄씩 복사해서 실행하면 되도록 적었습니다. `PowerShell` 이라고 적힌 것은 Windows PowerShell 에서 실행합니다.
+- 끝난 항목은 `[ ]` 를 `[x]` 로 바꿔 가며 표시하세요.
+
+| 단계 | 작업 | 필수 여부 |
+|---|---|---|
+| [1](#1-altivector-docker-이미지를-docker-hub-에-올리기) | altivector Docker 이미지를 Docker Hub 에 public 으로 올리기 | **필수** |
+| [2](#2-테스트-파라미터-확정) | 테스트 파라미터 확정 (`config/test.env.example`) | **필수** (값 확인) |
+| [3](#3-이-저장소-commit--push) | 이 저장소 commit / push, 공개 설정 | **필수** |
+| [4](#4-수동-설치용-패키지를-github-release-에-올리기) | 수동 설치용 패키지를 GitHub Release 에 올리기 | 권장 |
+| [5](#5-vectordbbench-버전-고정) | VectorDBBench 버전 고정 (tag) | 권장 |
+| [6](#6-공식-사양-장비에서-전체-테스트-1회-수행) | 공식 사양 장비에서 전체 테스트 1회 수행 | **필수** |
+| [7](#7-vectordbbench-에서-발견한-문제-수정은-선택) | VectorDBBench 에서 발견한 문제 3건 (수정은 선택) | 선택 |
+| [8](#8-내가-확인한-것과-확인하지-못한-것) | 확인한 것 / 확인하지 못한 것 목록 | 참고 |
+
+---
+
+## 1. altivector Docker 이미지를 Docker Hub 에 올리기
+
+심사기관은 비공개 저장소(`hesslee/altivector`)에 접근할 수 없으므로, 빌드된 이미지를 Docker Hub 에 public 으로 올려야 합니다.
+이 테스트 키트는 `hesslee/altivector:latest` 를 내려받도록 되어 있습니다.
+
+### 1.1 이미지가 최신 소스로 빌드된 것인지 확인
+
+현재 이 PC 에 있는 이미지와 소스의 시각은 다음과 같습니다.
+
+| 항목 | 값 |
+|---|---|
+| 로컬 이미지 `altivector:dev` | 2026-10-04 16:11:44 빌드 (749 MB) |
+| altivector 저장소 마지막 commit `a5895da` | 2026-10-04 16:13:06 (`rp: sender-side VECTOR validation walks the table columns…`) |
+| 그 앞 commit `0d202bc` | 2026-10-04 15:42:48 (`docker: ALTIBASE_REPLICATION_PORT_NO sets REPLICATION_PORT_NO…`) |
+
+이미지 빌드 시각이 마지막 commit 시각보다 **1분 22초 빠릅니다.** 작업 폴더의 내용으로 빌드한 뒤에 commit 했다면 문제가 없지만,
+확실하지 않으면 다시 빌드하세요 (약 10분).
+
+- [ ] (다시 빌드하는 경우만) PowerShell:
+
+```powershell
+cd C:\Users\ALTIBASE\Downloads\altivector
+```
+
+```powershell
+docker build -f docker/Dockerfile -t altivector:dev .
+```
+
+### 1.2 Docker Hub 로그인
+
+- [ ] PowerShell (브라우저 인증 또는 계정/토큰 입력):
+
+```powershell
+docker login -u hesslee
+```
+
+### 1.3 태그 붙이기
+
+버전 태그(`1.0.0`)와 `latest` 두 개를 붙입니다. 버전 태그는 "심사 때 쓴 이미지"를 나중에도 정확히 가리킬 수 있게 하기 위함입니다.
+
+- [ ] PowerShell:
+
+```powershell
+docker tag altivector:dev hesslee/altivector:1.0.0
+```
+
+```powershell
+docker tag altivector:dev hesslee/altivector:latest
+```
+
+### 1.4 올리기
+
+- [ ] PowerShell:
+
+```powershell
+docker push hesslee/altivector:1.0.0
+```
+
+```powershell
+docker push hesslee/altivector:latest
+```
+
+### 1.5 public 으로 설정
+
+Docker Hub 는 처음 push 한 저장소를 계정 기본 설정에 따라 private 으로 만들 수 있습니다.
+
+- [ ] 웹 브라우저에서 https://hub.docker.com/repository/docker/hesslee/altivector/settings 를 열고
+  **Visibility settings → Make public** 을 눌러 public 으로 바꿉니다.
+
+### 1.6 로그인하지 않은 상태에서 받아지는지 확인
+
+- [ ] PowerShell:
+
+```powershell
+docker logout
+```
+
+```powershell
+docker pull hesslee/altivector:1.0.0
+```
+
+`Status: Image is up to date` 또는 `Downloaded newer image` 가 나오면 됩니다. `pull access denied` 가 나오면 1.5 가 안 된 것입니다.
+
+### 1.7 (권장) 테스트 키트가 버전 태그를 쓰도록 고정
+
+`latest` 는 나중에 이미지를 다시 올리면 내용이 바뀝니다. 심사용으로는 버전 태그로 고정하는 것을 권합니다.
+
+- [ ] `config/test.env.example` 에서 다음 줄을 찾아
+
+```
+ALTIVECTOR_IMAGE=hesslee/altivector:latest
+```
+
+다음과 같이 바꿉니다.
+
+```
+ALTIVECTOR_IMAGE=hesslee/altivector:1.0.0
+```
+
+> 이미지 안에는 Altibase 서버 실행 파일, isql, ODBC 드라이버, `test/` 폴더가 들어 있습니다(소스 코드는 없음).
+> 공개해도 되는 범위인지는 직접 판단해 주세요.
+
+---
+
+## 2. 테스트 파라미터 확정
+
+`config/test.env.example` 의 기본값 가운데 아래 항목은 제가 **임의로 정한 값**입니다. 평가 계획서와 그동안의 튜닝 결과에 맞게 확인하고, 다르면 고쳐 주세요.
+
+| 항목 | 현재 기본값 | 확인할 점 |
+|---|---|---|
+| `HNSW_M`, `HNSW_EF_CONSTRUCTION`, `HNSW_EF_SEARCH` | `16`, `200`, `100` | 그동안 Recall 95 % / Latency 10 ms 를 만족시킨 값으로 맞출 것. **제가 Cohere 1M 으로 검증하지 못했습니다.** |
+| `HNSW_PARALLEL` | (비어 있음) | 인덱스 생성 병렬도를 지정해 왔다면 그 값 |
+| `DB_MEM_MAX_DB_SIZE`, `DB_BUFFER_AREA_SIZE` | `20G`, `2G` | 정리해 주신 수동 설치 메모의 값을 그대로 썼습니다 |
+| `SEARCH_NUM_CONCURRENCY` | `1,5,10,20,30,40,60,80` | VectorDBBench 기본값. 지표 판정에는 쓰이지 않고(직렬 검색 값 사용) 참고용 최대 QPS 에만 영향. 줄이면 회차당 시간이 줄어듦 |
+| `STREAM_CONCURRENCIES` | `5,10` | VectorDBBench 스트리밍 케이스 기본값. QPS 는 이 중 최댓값이므로 **306 QPS 달성 여부에 직접 영향**. 평소 측정하던 동시 접속 수로 맞출 것 |
+| `STREAM_SEARCH_STAGES` | `0.5,0.8` | VectorDBBench 기본값 |
+| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 HNSW 인덱스를 만들어 둠. `0` 이면 인덱스 없이 삽입하며 검색(전수 검색) → [7.3](#73-스트리밍-케이스-인덱스-없이-검색하게-됨) 참고 |
+| `STREAM_OPTIMIZE_AFTER_WRITE` | `0` | 삽입 완료 후 인덱스 재생성 + 재측정 생략(시간 절약). 지표는 "삽입 중" QPS 이므로 판정과 무관 |
+| `REPL_LAG_DIM`, `REPL_SYNC_DIM` | `128`, `128` | 테스트 프로그램의 기본값. 측정방법이 "상동(768차원)" 이므로 **768 로 해야 하는지** 판단 필요 |
+| `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` = 500 row/s | 테스트 프로그램 기본값은 10 × 500 (스레드당 500) 입니다. 평가지표 문구("초당 500row")에 맞춰 합계 500 으로 낮췄습니다. 로컬 확인 시 실제 약 460 row/s |
+
+판정 방식도 제가 정한 것이니 확인해 주세요 (자세한 설명은 [RESULTS_GUIDE.md](RESULTS_GUIDE.md)).
+
+| 지표 | 제가 정한 판정값 | 다른 선택지 |
+|---|---|---|
+| 1. Latency | 직렬(단일 접속) 검색의 **평균** 응답 시간의 10회 평균 | P99 를 쓸 수도 있음 (결과표에 함께 표시됨) |
+| 3. 스트리밍 QPS | 삽입 중 측정 단계(50 %, 80 %) 각각의 10회 평균 가운데 **낮은 쪽** | 두 단계의 평균 (`summary.json` 의 `avg_qps_during_insert` 에 계산되어 있음) |
+| 4. 일치율 | 두 덤프 파일에 동일하게 있는 row 수 ÷ 큰 쪽 row 수, 10회 평균. 합격은 모든 회차 100 % | |
+
+- [ ] 값을 고쳤다면 `config/test.env.example` 저장 (3단계에서 함께 commit)
+- [ ] 값이나 판정 방식을 바꾸고 싶은데 스크립트 수정이 필요하면 저에게 알려 주세요.
+
+---
+
+## 3. 이 저장소 commit / push
+
+지금까지 만든 파일은 **commit 하지 않았습니다.** (셸 스크립트의 실행 권한 비트를 기록하느라 `git update-index --chmod=+x` 로
+일부 파일이 stage 되어 있는 상태입니다.)
+
+- [ ] PowerShell:
+
+```powershell
+cd C:\Users\ALTIBASE\Downloads\altivector-test
+```
+
+```powershell
+git status
+```
+
+`config/test.env`, `results/`, `dist/`, `work/` 는 `.gitignore` 에 들어 있어 목록에 나오지 않아야 합니다.
+
+```powershell
+git add -A
+```
+
+```powershell
+git update-index --chmod=+x avtest.sh bench/avt bench/altibase_instance.sh bench/entrypoint.sh bench/sysinfo.sh manual/01_prereq.sh manual/02_get_package.sh manual/03_install_server.sh manual/04_install_vectordbbench.sh manual/avt.sh manual/env.sh manual/server.sh
+```
+
+```powershell
+git commit -m "altivector 성능 테스트 키트: Docker/수동 설치, 전체·개별 테스트, 종합 결과표, 사용자 가이드"
+```
+
+```powershell
+git push origin main
+```
+
+- [ ] 저장소가 private 이면 public 으로 바꿉니다: https://github.com/hesslee/altivector-test/settings → 맨 아래
+  **Danger Zone → Change repository visibility → Change to public**
+- [ ] 이 문서(`docs/MAINTAINER_TODO.md`)는 심사기관에 보일 필요가 없습니다. 모든 작업이 끝나면 지우고 commit 해도 됩니다.
+
+```powershell
+git rm docs/MAINTAINER_TODO.md
+```
+
+```powershell
+git commit -m "관리자용 문서 제거"
+```
+
+```powershell
+git push origin main
+```
+
+---
+
+## 4. 수동 설치용 패키지를 GitHub Release 에 올리기
+
+"수동 설치용 빌드 패키지를 어디에 올릴 것인가"에 대한 제안입니다: **이 저장소(altivector-test)의 GitHub Release 첨부 파일**.
+
+- 저장소가 public 이면 누구나 로그인 없이 `curl` 로 받을 수 있고, 파일 하나당 2 GB 까지 됩니다 (패키지는 약 128 MB).
+- 테스트 키트와 같은 곳에 있어서 심사기관이 다른 사이트를 찾아갈 필요가 없습니다.
+- 올리지 않아도 수동 설치는 가능합니다. `manual/02_get_package.sh` 는 내려받기에 실패하면 Docker Hub 이미지에서 패키지를 추출합니다
+  (말씀하신 "이미지를 받은 뒤 그 안의 패키지를 추출하는 방법". `extract-package` 명령으로 구현되어 있습니다).
+  다만 그 경우 수동 설치 장비나 다른 장비에 Docker 가 있어야 합니다.
+
+### 4.1 패키지 만들기
+
+Docker Hub 에 올린 것과 같은 이미지에서 꺼냅니다. 이미 `dist\altivector-linux-x86_64.tar.gz` 가 있습니다
+(제가 `altivector:dev` 에서 꺼낸 것, 127,686,224 bytes). 1.1 에서 이미지를 다시 빌드했다면 다시 만드세요.
+
+- [ ] (다시 만드는 경우만) `config\test.env` 의 `ALTIVECTOR_IMAGE` 가 올린 이미지를 가리키는지 확인한 뒤 PowerShell:
+
+```powershell
+.\avtest.cmd extract-package
+```
+
+### 4.2 Release 만들고 파일 올리기
+
+`gh` (GitHub CLI) 가 설치되어 있으면 PowerShell:
+
+- [ ] 
+
+```powershell
+gh release create v1.0.0 dist/altivector-linux-x86_64.tar.gz --repo hesslee/altivector-test --title "altivector 1.0.0 (Linux x86_64)" --notes "수동 설치용 Altibase(altivector) 패키지. docs/TEST_GUIDE_MANUAL.md 참고."
+```
+
+`gh` 가 없으면 웹에서:
+
+- [ ] https://github.com/hesslee/altivector-test/releases/new 열기
+- [ ] **Choose a tag** 에 `v1.0.0` 입력 → *Create new tag* 선택
+- [ ] 아래쪽 파일 첨부 영역에 `dist\altivector-linux-x86_64.tar.gz` 끌어다 놓기
+- [ ] **Publish release**
+
+> 태그 이름(`v1.0.0`)과 파일 이름(`altivector-linux-x86_64.tar.gz`)은 `config/test.env.example` 의
+> `ALTIVECTOR_PACKAGE_URL` 과 일치해야 합니다. 다르게 올렸다면 그 값을 고쳐 주세요.
+
+### 4.3 확인
+
+- [ ] PowerShell (크기가 약 128 MB 로 나오면 정상):
+
+```powershell
+curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.0/altivector-linux-x86_64.tar.gz | findstr /i "HTTP content-length"
+```
+
+---
+
+## 5. VectorDBBench 버전 고정
+
+벤치 이미지는 빌드할 때 `VDBBENCH_REF` (기본 `main`) 를 checkout 합니다. `main` 에 commit 이 더 쌓이면 심사 시점마다 테스트 프로그램이 달라질 수 있으므로,
+심사용 버전에 tag 를 붙이고 그 tag 를 쓰게 하는 것을 권합니다. (사용된 commit 은 어느 경우든 `results/env/*_sysinfo.txt` 에 기록됩니다.)
+
+현재 로컬 `main` 의 마지막 commit 은 `eae05c3` 입니다.
+
+- [ ] PowerShell:
+
+```powershell
+cd C:\Users\ALTIBASE\Downloads\VectorDBBench
+```
+
+```powershell
+git tag altivector-test-v1
+```
+
+```powershell
+git push origin altivector-test-v1
+```
+
+- [ ] `altivector-test` 저장소의 `config/test.env.example` 에서
+
+```
+VDBBENCH_REF=main
+```
+
+을 다음으로 바꾸고 commit / push:
+
+```
+VDBBENCH_REF=altivector-test-v1
+```
+
+---
+
+## 6. 공식 사양 장비에서 전체 테스트 1회 수행
+
+제가 확인한 것은 이 PC(Windows 11, Docker Desktop, 16 코어, WSL2 메모리 약 15 GB)에서의 **소규모 동작 확인**뿐입니다.
+공식 조건(Cohere 1M, 10회 반복, 16 core / 64 GB 장비 2대)의 전체 수행은 심사 전에 반드시 한 번 해 보셔야 합니다.
+
+- [ ] 서버/클라이언트 장비(Ubuntu, Docker 설치)를 준비하고 [TEST_GUIDE_DOCKER.md](TEST_GUIDE_DOCKER.md) 대로 진행
+- [ ] 구성 B (장비마다 따로 실행) 또는 구성 C (ssh 원격) 가운데 심사 때 쓸 방식으로 수행
+- [ ] `NETWORK_MODE=host` 로 수행 (Linux 에서 권장한 설정인데 제가 확인하지 못했습니다)
+- [ ] 수동 설치 방식([TEST_GUIDE_MANUAL.md](TEST_GUIDE_MANUAL.md))도 실제 Ubuntu 장비에서 한 번 수행
+- [ ] 수행 후 확인할 것
+  - 5개 지표가 모두 `합격` 으로 나오는가
+  - `TEST_GUIDE_DOCKER.md` 6장의 **소요 시간 표** — 지금 값은 제가 계산으로 추정한 것입니다. 실제 걸린 시간으로 고쳐 주세요
+  - `TEST_GUIDE_DOCKER.md` 6장의 결과표 예시 숫자 — 모양만 보여 주는 가짜 숫자입니다. 원하면 실제 결과로 바꿔 주세요
+  - 스트리밍 테스트에서 단계별 동시 검색 시간이 충분했는가 (`console.log` 에 `Skip concurrent tests` 경고가 없어야 함)
+
+문제가 생기면 `results/` 폴더(또는 해당 `console.log`)와 함께 알려 주세요.
+
+---
+
+## 7. VectorDBBench 에서 발견한 문제 (수정은 선택)
+
+테스트 키트를 만들면서 `hesslee/VectorDBBench` 에서 문제 3건을 발견했습니다.
+**키트가 모두 우회하고 있으므로 고치지 않아도 테스트는 됩니다.** 다만 "원래의 테스트 방법 그대로"라는 설명을 더 깔끔하게 하려면 고치는 편이 좋습니다.
+VectorDBBench 저장소는 제가 수정하지 않았습니다.
+
+### 7.1 `vectordbbench altibasehnsw` 가 기본 옵션으로는 실행되지 않음
+
+- 증상: `--tablespace` 를 주지 않으면 (기본값 빈 문자열) 다음 오류로 즉시 종료합니다.
+
+  ```
+  pydantic_core._pydantic_core.ValidationError: 1 validation error for AltibaseConfig
+    Value error, Empty field(s): tablespace
+  ```
+
+- 원인: `DBConfig.not_empty_field` 검증이 빈 문자열 필드를 거부하는데, `--tablespace` 옵션을 추가한 commit `270300c` 에서
+  `tablespace` 를 예외 목록에 넣지 않았습니다.
+- 키트의 우회: 항상 `--tablespace SYS_TBS_MEM_DATA` (기본 메모리 테이블스페이스 이름)를 명시해서 넘깁니다 (`DB_TABLESPACE` 설정).
+- 고치려면: `vectordb_bench/backend/clients/altibase/config.py` 의 `class AltibaseConfig(DBConfig):` 안에 한 줄 추가.
+
+  ```python
+      _extra_empty_skip: ClassVar[frozenset[str]] = frozenset({"tablespace"})
+  ```
+
+  (`milvus/config.py`, `aws_opensearch/config.py` 가 같은 방식으로 쓰고 있습니다. 이 수정은 제가 실행해 보지 않았습니다.)
+
+### 7.2 `tests/altibase_failback_sync.py` 의 설치 경로가 고정되어 있음
+
+- 파일 머리말에는 `ALTIBASE_HOME / ALTIBASE_HOME2` 환경변수로 바꿀 수 있다고 적혀 있지만, 실제 코드의 `INST` 는
+  `/home/hess/work/altidev4/altibase_home`, `…/altibase_home2` 로 고정되어 있어 다른 장비에서는 `server kill` / `server start` 가 실패합니다.
+- 키트의 우회: `bench/run_repl.py` 가 프로그램을 불러온 뒤 `INST` 의 경로만 현재 장비 값으로 바꾸고 `main()` 을 호출합니다.
+- 고치려면: `INST` 의 `home` 을 `os.environ.get("ALTIBASE_HOME", …)`, `os.environ.get("ALTIBASE_HOME2", …)` 로 읽게 하면 됩니다.
+  그러면 심사자가 `python tests/altibase_failback_sync.py` 를 원본 그대로 실행할 수도 있게 됩니다.
+
+### 7.3 스트리밍 케이스: 명령행으로 데이터셋을 고를 수 없고, 인덱스 없이 검색하게 됨
+
+- `vectordb_bench/cli/cli.py` 의 `get_custom_case_config()` 에 `StreamingPerformanceCase` 분기가 없어서, 명령행으로는 항상
+  **Cohere 100K**, 초당 500 row, 측정 시점 50 %/80 %, 동시 접속 5/10 으로만 실행됩니다 (측정 조건은 Cohere 1M).
+- Altibase 클라이언트는 `optimize()` 에서만 HNSW 인덱스를 만드는데, 스트리밍 케이스는 삽입이 끝난 뒤에야 `optimize()` 를 부릅니다.
+  그래서 그대로 실행하면 삽입 중의 검색은 **인덱스 없는 전수 검색**이 됩니다.
+- 키트의 우회 (`bench/run_streaming.py`): 케이스 설정값을 주입하고, 테이블 생성 직후(삽입 전)에 클라이언트의 `optimize()` 를
+  한 번 호출하도록 실행 시점에 끼워 넣어 빈 테이블에 HNSW 인덱스를 먼저 만듭니다 (VectorDBBench 소스는 수정하지 않음). 이 내용은 [RESULTS_GUIDE.md 3.3절](RESULTS_GUIDE.md#33-지표-3--스트리밍-벡터-검색-처리량-throughput)에 심사자가 볼 수 있게 적어 두었습니다.
+- **확인 부탁**: 그동안 306 QPS 를 어떤 방식(데이터셋, 인덱스 생성 시점, 동시 접속 수)으로 측정해 오셨는지와 이 우회 방식이 같은지 확인해 주세요.
+  다르면 맞춰 드리겠습니다.
+
+---
+
+## 8. 내가 확인한 것과 확인하지 못한 것
+
+### 확인한 것 (이 PC, Windows 11 + Docker Desktop, 서버 이미지 `altivector:dev`)
+
+| 항목 | 결과 |
+|---|---|
+| 벤치 이미지 빌드 (`build`) | 성공 |
+| `test repl-lag` (2회) | 성공. 평균 복제 지연 0.008초 |
+| `test repl-sync` (2회, 10×50 row/s) | 성공. 2회 모두 100 % 일치 (2,900 / 3,700 row) |
+| `test search` (OpenAI 50K 1536차원, 2회) | 성공. Recall@10 0.9947, 평균 Latency 4.0 ms |
+| `test streaming` (OpenAI 50K, 초당 100 row 삽입, 1회) | 성공. 삽입 중 QPS: 50 % 시점 1,327.7 / 80 % 시점 1,263.4. 삽입 전 빈 인덱스 생성 확인 |
+| `report`, `collect` (bash, PowerShell 양쪽) | 성공. `results/REPORT.md`, `REPORT.html`, `report.json` 생성, 소규모 설정에서 5개 지표 모두 `합격` 표시 |
+| `LOCAL_ROLE=server` / `client` 의 차단 동작 | 확인 (다른 역할의 테스트를 실행하면 안내 메시지와 함께 중단) |
+| `extract-package` (PowerShell 실행기) | 성공. 127,686,224 bytes |
+| Windows 실행기 `avtest.cmd` / `avtest.ps1` | `help`, `config`, `status`, `extract-package` 확인 (한글 출력 정상) |
+| Git Bash 에서 `avtest.sh` | `config`, `build`, `test …` 확인 |
+| 수동 설치 스크립트 (`manual/01`~`04`, `avt.sh`, `server.sh`) | 아무것도 없는 `ubuntu:22.04`, `ubuntu:24.04` 컨테이너에서 일반 사용자(sudo)로 수행 성공: 패키지 설치 → 인스턴스 2개 기동 → VectorDBBench 설치 → `check` → `repl-lag` (22.04 는 `repl-sync`, `report` 까지) |
+
+### 확인하지 못한 것
+
+| 항목 | 이유 |
+|---|---|
+| Cohere 1M (공식 데이터셋) 으로의 수행, 10회 반복 | 이 PC 의 Docker 메모리(약 15 GB)와 소요 시간 |
+| 목표치 달성 여부 (10 ms / 95 % / 306 QPS) | 위와 같음. 소규모 확인 결과는 공식 수치가 아님 |
+| 장비 2대 구성 (구성 B, 구성 C) | 두 번째 장비 없음. 구성 C 의 `ssh://` 원격 Docker 는 실행해 보지 못함 |
+| `NETWORK_MODE=host` | Docker Desktop 에서는 의미가 없음 |
+| 실제 Ubuntu 장비에서 `avtest.sh` 실행 | Git Bash 에서만 실행. 스크립트는 bash 표준 기능만 사용 |
+| Docker Hub 의 `hesslee/altivector` 로 `pull` | 아직 이미지가 올라가 있지 않음 (1단계) |
+| GitHub Release 에서 패키지 내려받기 | 아직 Release 없음 (4단계) |
+| 수동 설치 방식에서의 `search`, `streaming` | 이중화 테스트와 `report` 만 실행. 같은 스크립트(`bench/`)를 Docker 방식에서 확인했음 |
+| 실제(컨테이너가 아닌) Ubuntu 장비에서의 수동 설치 | 컨테이너에서만 확인. 커널 파라미터·방화벽 등 장비 환경 차이는 보지 못함 |
+
+### 참고: 소규모 확인 때의 결과표 (공식 수치 아님)
+
+데이터셋 OpenAI 50K(1536차원), 반복 2회(스트리밍 1회, 초당 100 row), Windows Docker Desktop 에서 서버와 클라이언트를 한 PC 에 띄운 결과입니다.
+흐름이 끝까지 도는지 본 것이며 **평가지표 달성의 근거로 쓸 수 없습니다.**
+
+| 지표 | 측정값 | 유효 수행 횟수 |
+|---|---|---|
+| 1. Latency (직렬 검색 평균) | 4.15 ms | 2/2 |
+| 2. Recall@10 | 99.47 % | 2/2 |
+| 3. 스트리밍 QPS (삽입 중 최솟값) | 1,263.4 QPS | 1/1 |
+| 4. Failover 후 일치율 | 100 % (2,900 row / 3,700 row) | 2/2 |
+| 5. 복제 지연 | 0.008 초 | 2/2 |
+
+### 이 PC 에 남겨 둔 것
+
+| 항목 | 상태 |
+|---|---|
+| `config\test.env` | 소규모 확인용 값으로 되어 있음 (`ALTIVECTOR_IMAGE=altivector:dev`, `REPEAT=2`, OpenAI 50K 등). git 에는 올라가지 않음. 공식 값으로 쓰려면 `Copy-Item config\test.env.example config\test.env -Force` |
+| `results\` | 위 소규모 확인의 결과와 원천자료. git 에는 올라가지 않음 |
+| `dist\altivector-linux-x86_64.tar.gz` | `altivector:dev` 에서 꺼낸 패키지 (4단계에서 사용) |
+| Docker 이미지 `altivector-test-bench:local` | 벤치 이미지 (약 3.6 GB) |
+| Docker 볼륨 `avtest_avt_dataset` 등 | 내려받은 데이터셋(약 450 MB), DB 데이터, 결과. 지우려면 `.\avtest.cmd clean --all` |
+| 컨테이너 | 모두 종료·삭제함 (`avt-db`, `avt-repl`, `avt-bench`, 수동 설치 확인용 컨테이너) |

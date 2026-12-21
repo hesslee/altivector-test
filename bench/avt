@@ -1,0 +1,53 @@
+#!/bin/bash
+# altivector-test 테스트 실행기 (컨테이너 안, 또는 수동 설치 환경에서 실행)
+#
+#   avt run search        지표 1,2  검색 응답 속도 / Recall@10      (클라이언트 장비)
+#   avt run streaming     지표 3    스트리밍 검색 처리량             (클라이언트 장비)
+#   avt run repl-sync     지표 4    Failover 후 정합성               (서버 장비)
+#   avt run repl-lag      지표 5    복제 지연 시간                   (서버 장비)
+#   avt run client-all    search + streaming
+#   avt run server-all    repl-lag + repl-sync
+#   avt report            results/ 의 요약을 모아 종합 결과표(REPORT.md) 생성
+#   avt sysinfo           장비 사양/버전 정보를 results/env/ 에 기록
+#   avt check             DB 접속 확인
+#   avt instance <setup|start|stop|status|env> <1|2>
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="${AVT_PYTHON:-python}"
+export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONUNBUFFERED=1
+export PYTHONIOENCODING=utf-8
+
+run_one() {
+    case "$1" in
+        search)     "$PY" "$HERE/run_search.py" ;;
+        streaming)  "$PY" "$HERE/run_streaming.py" ;;
+        repl-lag)   "$PY" "$HERE/run_repl.py" lag ;;
+        repl-sync)  "$PY" "$HERE/run_repl.py" sync ;;
+        *) echo "알 수 없는 테스트: $1 (search|streaming|repl-lag|repl-sync|client-all|server-all)" >&2; return 2 ;;
+    esac
+}
+
+cmd="${1:-help}"
+shift || true
+case "$cmd" in
+    run)
+        what="${1:-}"
+        "$HERE/sysinfo.sh" > /dev/null 2>&1 || true
+        rc=0
+        case "$what" in
+            client-all) for t in search streaming; do run_one "$t" || rc=1; done ;;
+            server-all) for t in repl-lag repl-sync; do run_one "$t" || rc=1; done ;;
+            *) run_one "$what" || rc=$? ;;
+        esac
+        exit $rc
+        ;;
+    report)   exec "$PY" "$HERE/make_report.py" "$@" ;;
+    sysinfo)  exec "$HERE/sysinfo.sh" show ;;
+    check)    exec "$PY" "$HERE/check_db.py" "$@" ;;
+    instance) exec "$HERE/altibase_instance.sh" "$@" ;;
+    *)
+        sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        ;;
+esac

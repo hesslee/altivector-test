@@ -1,0 +1,8 @@
+# 사용자별 설정 (config/test.env.example 을 복사해서 만든다)
+config/test.env
+# 테스트 결과, 작업 디렉터리, 추출한 패키지
+results/
+work/
+dist/
+__pycache__/
+*.pyc

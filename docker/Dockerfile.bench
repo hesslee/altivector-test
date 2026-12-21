@@ -1,0 +1,55 @@
+# altivector-test 벤치 이미지
+#
+#   altivector 서버 이미지(Altibase 서버 + ODBC 드라이버 포함) 위에
+#   Python 3.11 + VectorDBBench(Altibase 클라이언트 포함) + 본 저장소의 테스트 스크립트(bench/)를 올린다.
+#
+#   하나의 이미지를 두 가지 역할로 쓴다.
+#     - avt-bench : 클라이언트 장비에서 VectorDBBench 를 실행 (지표 1,2,3)
+#     - avt-repl  : 서버 장비에서 Altibase 인스턴스 2개를 띄우고 이중화 테스트 실행 (지표 4,5)
+#
+#   빌드 컨텍스트는 저장소 루트.  ./avtest.sh build  (또는 .\avtest.ps1 build) 가 빌드한다.
+
+ARG ALTIVECTOR_IMAGE=hesslee/altivector:latest
+FROM ghcr.io/astral-sh/uv:0.5.31 AS uv
+
+FROM ${ALTIVECTOR_IMAGE}
+ARG VDBBENCH_REPO=https://github.com/hesslee/VectorDBBench.git
+ARG VDBBENCH_REF=main
+ARG PYTHON_VERSION=3.11
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl git unixodbc procps util-linux less \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf libodbcinst.so.2 /usr/lib/x86_64-linux-gnu/libodbcinst.so
+# (Altibase ODBC 드라이버가 버전 없는 이름 libodbcinst.so 를 dlopen 한다)
+
+# Python (Ubuntu 22.04 기본은 3.10 이고 VectorDBBench 는 3.11 이상이 필요하다)
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_LINK_MODE=copy \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:/opt/avtest:$PATH
+RUN uv python install ${PYTHON_VERSION} && uv venv --python ${PYTHON_VERSION} /opt/venv
+
+# VectorDBBench (공개 저장소) + Altibase 클라이언트 의존성(pyodbc)
+RUN git clone ${VDBBENCH_REPO} /opt/VectorDBBench \
+    && cd /opt/VectorDBBench \
+    && git checkout ${VDBBENCH_REF} \
+    && git rev-parse HEAD > /opt/VectorDBBench/.avtest_commit \
+    && uv pip install -e ".[altibase]" \
+    && python -c "import pyodbc, vectordb_bench; print('vectordb_bench ok')"
+
+# 본 저장소의 테스트 스크립트
+COPY bench/ /opt/avtest/
+RUN sed -i 's/\r$//' /opt/avtest/avt /opt/avtest/*.sh && chmod +x /opt/avtest/avt /opt/avtest/*.sh
+
+ENV VDBBENCH_DIR=/opt/VectorDBBench \
+    AVT_RESULTS=/results \
+    AVT_INSTANCE_BASE=/altibase \
+    DATASET_LOCAL_DIR=/dataset \
+    PYTHONUNBUFFERED=1
+VOLUME ["/results", "/dataset"]
+WORKDIR /opt/avtest
+ENTRYPOINT ["/opt/avtest/entrypoint.sh"]
+CMD ["sleep", "infinity"]

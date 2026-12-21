@@ -1,0 +1,13 @@
+# 셸 스크립트/설정 파일은 Windows 에서 clone 해도 LF 줄바꿈을 유지해야 컨테이너 안에서 동작한다.
+* text=auto
+*.sh        text eol=lf
+*.py        text eol=lf
+*.yaml      text eol=lf
+*.yml       text eol=lf
+*.env       text eol=lf
+*.example   text eol=lf
+*.sql       text eol=lf
+bench/avt   text eol=lf
+docker/Dockerfile.bench text eol=lf
+*.ps1       text eol=crlf
+*.cmd       text eol=crlf

@@ -1,0 +1,83 @@
+# altivector-test 컨테이너 구성
+#
+#   직접 docker compose 로 실행하지 말고 저장소 루트의 avtest.sh / avtest.ps1 을 사용한다.
+#   (설정 파일 config/test.env 와 네트워크 방식에 맞는 보조 파일을 함께 넘겨 준다.)
+#
+#   db    : 벤치마크 대상 Altibase 서버 (지표 1,2,3)            -> 서버 장비
+#   repl  : Altibase 인스턴스 2개 + 이중화 테스트 프로그램 (지표 4,5) -> 서버 장비
+#   bench : VectorDBBench 클라이언트 (지표 1,2,3)               -> 클라이언트 장비
+
+name: avtest
+
+x-bench-image: &bench-image
+  image: altivector-test-bench:local
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.bench
+    args:
+      ALTIVECTOR_IMAGE: ${ALTIVECTOR_IMAGE}
+      VDBBENCH_REPO: ${VDBBENCH_REPO}
+      VDBBENCH_REF: ${VDBBENCH_REF}
+
+services:
+  db:
+    image: ${ALTIVECTOR_IMAGE}
+    container_name: avt-db
+    shm_size: ${DB_SHM_SIZE}
+    environment:
+      ALTIBASE_PORT_NO: "${ALTIBASE_PORT}"
+      ALTIBASE_MEM_MAX_DB_SIZE: "${DB_MEM_MAX_DB_SIZE}"
+      ALTIBASE_BUFFER_AREA_SIZE: "${DB_BUFFER_AREA_SIZE}"
+    volumes:
+      - avt_db_data:/altibase/altibase_home/dbs
+      - avt_db_logs:/altibase/altibase_home/logs
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    healthcheck:
+      test: ["CMD", "isql", "-s", "localhost", "-u", "sys", "-p", "MANAGER", "-silent", "-f", "/healthcheck.sql"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 120s
+    stop_grace_period: 120s
+
+  repl:
+    <<: *bench-image
+    container_name: avt-repl
+    command: ["repl-server"]
+    shm_size: ${REPL_SHM_SIZE}
+    env_file:
+      - ../config/test.env
+    environment:
+      AVT_ROLE: "server"
+    volumes:
+      - avt_results:/results
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/avt_repl_ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 180s
+    stop_grace_period: 120s
+
+  bench:
+    <<: *bench-image
+    container_name: avt-bench
+    command: ["sleep", "infinity"]
+    env_file:
+      - ../config/test.env
+    environment:
+      AVT_ROLE: "client"
+    volumes:
+      - avt_results:/results
+      - avt_dataset:/dataset
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+
+volumes:
+  avt_db_data: {}
+  avt_db_logs: {}
+  avt_results: {}
+  avt_dataset: {}

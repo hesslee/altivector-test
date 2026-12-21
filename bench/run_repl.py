@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""지표 4(Failover 후 정합성), 지표 5(복제 지연 시간) 측정.
+
+VectorDBBench 저장소의 이중화 테스트 프로그램을 수정 없이 그대로 불러서 실행한다.
+  lag  : tests/altibase_async_repl_timing.py   (비동기 복제, 1,000 row 삽입 후 대기노드 반영 시간)
+  sync : tests/altibase_failback_sync.py       (동기 복제, 삽입 중 마스터 kill 후 재기동, 노드간 비교)
+
+테스트 프로그램 안에는 Altibase 설치 경로가 개발 장비 기준으로 적혀 있으므로,
+이 스크립트는 "설치 경로/포트" 값만 현재 장비에 맞게 바꿔 준 뒤 프로그램의 main() 을 호출한다.
+
+두 Altibase 인스턴스가 이 스크립트를 실행하는 장비(컨테이너)에 함께 떠 있어야 한다.
+  1번(마스터)  : $AVT_INSTANCE_BASE/altibase_home   포트 21121, 복제 포트 31121
+  2번(대기)    : $AVT_INSTANCE_BASE/altibase_home2  포트 21122, 복제 포트 31122
+
+원천자료
+  results/repl_lag/output.log                    테스트 프로그램 출력 전체
+  results/repl_sync/output.log                   테스트 프로그램 출력 전체
+  results/repl_sync/altibase_failback_out/       회차별 대기노드/마스터노드 전체 row 덤프(*.tsv)
+요약: results/repl_lag/summary.json, results/repl_sync/summary.json
+"""
+import importlib.util
+import os
+import re
+import sys
+
+import avt_common as c
+
+PROGRAMS = {
+    "lag": "altibase_async_repl_timing.py",
+    "sync": "altibase_failback_sync.py",
+}
+
+
+def instance_layout():
+    base = c.env("AVT_INSTANCE_BASE", "/altibase")
+    return {
+        "s1": {"home": c.env("ALTIBASE_HOME1", os.path.join(base, "altibase_home")),
+               "host": "127.0.0.1", "port": c.env("ALTIBASE_PORT1", "21121"),
+               "repl_port": c.env("ALTIBASE_REPL_PORT1", "31121")},
+        "s2": {"home": c.env("ALTIBASE_HOME2", os.path.join(base, "altibase_home2")),
+               "host": "127.0.0.1", "port": c.env("ALTIBASE_PORT2", "21122"),
+               "repl_port": c.env("ALTIBASE_REPL_PORT2", "31122")},
+    }
+
+
+def load_program(kind):
+    path = os.path.join(c.vdbbench_dir(), "tests", PROGRAMS[kind])
+    if not os.path.isfile(path):
+        sys.exit(f"[avt] 테스트 프로그램이 없습니다: {path}")
+    spec = importlib.util.spec_from_file_location(f"avt_{kind}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod, path
+
+
+def check_instances(layout):
+    import pyodbc
+    from vectordb_bench.backend.clients.altibase.config import AltibaseConfig
+
+    ok = True
+    for name, inst in layout.items():
+        cs = AltibaseConfig(host=inst["host"], port=int(inst["port"])).to_dict()["connection_string"]
+        try:
+            conn = pyodbc.connect(cs, autocommit=True, timeout=10)
+            conn.cursor().execute("SELECT 1 FROM DUAL").fetchall()
+            conn.close()
+            print(f"[avt] {name} 접속 확인: {inst['host']}:{inst['port']}  (home={inst['home']})")
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            print(f"[avt] {name} 접속 실패: {inst['host']}:{inst['port']}  {e}")
+    return ok
+
+
+def drop_bench_table(layout):
+    """벤치마크 테이블이 1번 인스턴스에 남아 있으면 지운다.
+
+    (수동 설치에서는 1번 인스턴스가 벤치마크 DB 를 겸한다. 100만 건이 들어 있는 채로
+     마스터를 kill/재기동하면 재기동이 매우 오래 걸리므로 이중화 테스트 전에 비운다.)
+    """
+    if c.env("REPL_DROP_BENCH_TABLE", "1") != "1":
+        return
+    import pyodbc
+    from vectordb_bench.backend.clients.altibase.config import AltibaseConfig
+
+    inst = layout["s1"]
+    cs = AltibaseConfig(host=inst["host"], port=int(inst["port"])).to_dict()["connection_string"]
+    try:
+        conn = pyodbc.connect(cs, autocommit=True, timeout=10)
+        try:
+            conn.cursor().execute("DROP TABLE vdbbench")
+            print("[avt] 1번 인스턴스의 벤치마크 테이블(vdbbench)을 삭제했습니다.")
+        except pyodbc.Error:
+            pass
+        conn.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# --------------------------------------------------------------------------- #
+# lag
+# --------------------------------------------------------------------------- #
+LAG_LINE = re.compile(
+    r"cycle\s+(\d+):\s+insert\s+([0-9.]+)s\s+\|\s+replicate\s+([0-9.]+)s\s+\|\s+total\s+([0-9.]+)s")
+
+
+def run_lag():
+    d = c.fresh_test_dir("repl_lag")
+    os.environ["LR_ROWS"] = c.env("REPL_LAG_ROWS", "1000")
+    os.environ["LR_CYCLES"] = str(c.repeat("REPL_LAG_CYCLES"))
+    os.environ["LR_DIM"] = c.env("REPL_LAG_DIM", "128")
+    layout = instance_layout()
+    log_path = os.path.join(d, "output.log")
+    sys.stdout = c.Tee(log_path)
+    c.banner(f"지표 5: 복제 지연 시간  (비동기 복제, {os.environ['LR_ROWS']} row x {os.environ['LR_CYCLES']}회, "
+             f"dim {os.environ['LR_DIM']})")
+    print(f"[avt] 시작 시각: {c.now()}")
+    if not check_instances(layout):
+        return finish_lag(d, log_path, 2)
+    drop_bench_table(layout)
+    mod, path = load_program("lag")
+    print(f"[avt] 테스트 프로그램: {path}")
+    for name in ("s1", "s2"):
+        mod.INST[name].update({k: v for k, v in layout[name].items() if k in mod.INST[name]})
+    print(f"[avt] 인스턴스 설정: {mod.INST}\n")
+    try:
+        rc = mod.main()
+    except Exception as e:  # noqa: BLE001
+        print(f"[avt] 테스트 프로그램 오류: {e!r}")
+        rc = 3
+    return finish_lag(d, log_path, rc)
+
+
+def finish_lag(d, log_path, rc):
+    sys.stdout.flush()
+    cycles = []
+    with open(log_path, encoding="utf-8") as f:
+        seen = set()
+        for line in f:
+            m = LAG_LINE.search(line)
+            if m and int(m.group(1)) not in seen:
+                seen.add(int(m.group(1)))
+                cycles.append({"cycle": int(m.group(1)), "insert_s": float(m.group(2)),
+                               "replicate_s": float(m.group(3)), "total_s": float(m.group(4))})
+    planned = c.repeat("REPL_LAG_CYCLES")
+    s = {
+        "test": "repl_lag", "finished": True, "time": c.now(), "exit_code": rc,
+        "planned_cycles": planned, "ok_cycles": len(cycles),
+        "params": {"rows": c.env_int("REPL_LAG_ROWS", 1000), "dim": c.env_int("REPL_LAG_DIM", 128)},
+        "avg_insert_s": c.mean([x["insert_s"] for x in cycles]),
+        "avg_replicate_s": c.mean([x["replicate_s"] for x in cycles]),
+        "max_replicate_s": max([x["replicate_s"] for x in cycles], default=None),
+        "cycles": cycles,
+    }
+    c.write_json(os.path.join(d, "summary.json"), s)
+    print(f"\n[repl-lag] 요약: {os.path.join(d, 'summary.json')}")
+    return 0 if rc == 0 and len(cycles) == planned else 1
+
+
+# --------------------------------------------------------------------------- #
+# sync
+# --------------------------------------------------------------------------- #
+def compare_files(standby_file, master_file):
+    """두 덤프 파일을 row 단위로 비교. (대기노드 row 수, 마스터 row 수, 양쪽이 동일한 row 수)"""
+    def rows(p):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()
+    a, b = rows(standby_file), rows(master_file)
+    same = len(set(a) & set(b))
+    return len(a), len(b), same
+
+
+def run_sync():
+    d = c.fresh_test_dir("repl_sync")
+    outdir = os.path.join(d, "altibase_failback_out")
+    loaders = c.env("REPL_SYNC_LOADERS", "10")
+    rate = c.env("REPL_SYNC_RATE_PER_LOADER", "50")
+    os.environ["FB_CYCLES"] = str(c.repeat("REPL_SYNC_CYCLES"))
+    os.environ["FB_LOADERS"] = loaders
+    os.environ["FB_RATE"] = rate
+    os.environ["FB_DIM"] = c.env("REPL_SYNC_DIM", "128")
+    os.environ["FB_PRE_KILL_MIN"] = c.env("REPL_SYNC_PRE_KILL_MIN", "5.001")
+    os.environ["FB_PRE_KILL_MAX"] = c.env("REPL_SYNC_PRE_KILL_MAX", "9.999")
+    os.environ["FB_OUTDIR"] = outdir
+    layout = instance_layout()
+    log_path = os.path.join(d, "output.log")
+    sys.stdout = c.Tee(log_path)
+    c.banner(f"지표 4: Failover 후 정합성  (동기 복제, {loaders} 스레드 x {rate} row/s = "
+             f"{int(loaders) * int(rate)} row/s 삽입 중 마스터 kill, {os.environ['FB_CYCLES']}회)")
+    print(f"[avt] 시작 시각: {c.now()}")
+    if not check_instances(layout):
+        return finish_sync(d, outdir, 2)
+    drop_bench_table(layout)
+    mod, path = load_program("sync")
+    print(f"[avt] 테스트 프로그램: {path}")
+    for name in ("s1", "s2"):
+        mod.INST[name].update(layout[name])
+    print(f"[avt] 인스턴스 설정: {mod.INST}\n")
+    try:
+        rc = mod.main()
+    except Exception as e:  # noqa: BLE001
+        print(f"[avt] 테스트 프로그램 오류: {e!r}")
+        rc = 3
+    return finish_sync(d, outdir, rc)
+
+
+def finish_sync(d, outdir, rc):
+    sys.stdout.flush()
+    planned = c.repeat("REPL_SYNC_CYCLES")
+    cycles = []
+    for i in range(1, planned + 1):
+        sb = os.path.join(outdir, f"cycle_{i:02d}_standby_before.tsv")
+        ms = os.path.join(outdir, f"cycle_{i:02d}_master_after.tsv")
+        if not (os.path.isfile(sb) and os.path.isfile(ms)):
+            continue
+        n_sb, n_ms, same = compare_files(sb, ms)
+        total = max(n_sb, n_ms)
+        pct = 100.0 * same / total if total else None
+        cycles.append({
+            "cycle": i, "standby_rows": n_sb, "master_rows": n_ms, "identical_rows": same,
+            "match_pct": pct, "match": total > 0 and same == n_sb == n_ms,
+            "standby_file": os.path.relpath(sb, c.results_root()).replace(os.sep, "/"),
+            "master_file": os.path.relpath(ms, c.results_root()).replace(os.sep, "/"),
+        })
+    s = {
+        "test": "repl_sync", "finished": True, "time": c.now(), "exit_code": rc,
+        "planned_cycles": planned, "ok_cycles": sum(1 for x in cycles if x["match"]),
+        "compared_cycles": len(cycles),
+        "params": {"loaders": c.env_int("REPL_SYNC_LOADERS", 10),
+                   "rate_per_loader": c.env_int("REPL_SYNC_RATE_PER_LOADER", 50),
+                   "total_rate": c.env_int("REPL_SYNC_LOADERS", 10) * c.env_int("REPL_SYNC_RATE_PER_LOADER", 50),
+                   "dim": c.env_int("REPL_SYNC_DIM", 128)},
+        "avg_match_pct": c.mean([x["match_pct"] for x in cycles]),
+        "cycles": cycles,
+    }
+    c.write_json(os.path.join(d, "summary.json"), s)
+    print("\n[repl-sync] 회차별 비교 (대기노드 kill 직후 덤프  vs  마스터 재기동 후 덤프)")
+    for x in cycles:
+        print(f"  cycle {x['cycle']:02d}: standby {x['standby_rows']:>7} rows, master {x['master_rows']:>7} rows, "
+              f"identical {x['identical_rows']:>7} rows -> {x['match_pct']:.4f}%")
+    print(f"[repl-sync] 요약: {os.path.join(d, 'summary.json')}")
+    return 0 if rc == 0 and len(cycles) == planned and all(x["match"] for x in cycles) else 1
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in PROGRAMS:
+        sys.exit("usage: run_repl.py lag|sync")
+    sys.exit(run_lag() if sys.argv[1] == "lag" else run_sync())

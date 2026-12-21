@@ -1,0 +1,192 @@
+# 결과 확인 가이드
+
+종합 결과표의 각 숫자가 **어떤 원천자료의 어떤 값에서, 어떤 계산으로** 나왔는지 설명합니다.
+심사자가 결과표를 믿지 않고도 원천자료만으로 같은 값을 다시 계산해 볼 수 있도록 하는 것이 목적입니다.
+
+## 1. 결과 폴더 구조
+
+Docker 방식은 `report` 또는 `collect` 명령 뒤에, 수동 설치 방식은 테스트 직후에 저장소의 `results/` 폴더에 다음이 있습니다.
+
+```
+results/
+├─ REPORT.html                종합 결과표 (웹 브라우저용)
+├─ REPORT.md                  종합 결과표 (텍스트)
+├─ report.json                종합 결과표 (기계 판독용, 아래 summary.json 들을 모두 포함)
+├─ search/                    지표 1, 2
+│   ├─ summary.json
+│   └─ run_01/ … run_10/
+│        ├─ command.txt             실제 실행한 명령과 시작 시각
+│        ├─ console.log             VectorDBBench 화면 출력 전체
+│        ├─ vectordb_bench.log      VectorDBBench 로그 파일
+│        └─ vdbbench_result/Altibase/result_<날짜>_search_run_NN_altibase.json
+├─ streaming/                 지표 3
+│   ├─ summary.json
+│   └─ run_01/ … run_10/      (search 와 같은 구성)
+├─ repl_sync/                 지표 4
+│   ├─ summary.json
+│   ├─ output.log             테스트 프로그램 출력 전체
+│   └─ altibase_failback_out/
+│        ├─ cycle_01_standby_before.tsv   마스터 kill 직후 대기노드 전체 row
+│        ├─ cycle_01_master_after.tsv     재기동 후 마스터노드 전체 row
+│        └─ …  (cycle_10 까지. 차이가 있으면 cycle_NN_diff.txt 도 생성)
+├─ repl_lag/                  지표 5
+│   ├─ summary.json
+│   └─ output.log             테스트 프로그램 출력 전체
+├─ env/
+│   ├─ client_sysinfo.txt     클라이언트 쪽 사양, 버전, 테스트 설정
+│   └─ server_sysinfo.txt     서버 쪽 사양, 버전, 테스트 설정
+└─ _archive/<날짜_시각>/      같은 테스트를 다시 실행했을 때 이전 결과가 옮겨지는 곳
+```
+
+`summary.json` 은 이 저장소의 스크립트가 원천자료에서 값을 뽑아 정리한 것이고,
+그 밖의 파일은 모두 VectorDBBench 와 그 테스트 프로그램이 직접 만든 원천자료입니다.
+
+## 2. 종합 결과표의 판정 규칙
+
+| 판정 | 조건 |
+|---|---|
+| 합격 | 유효 수행 횟수 = 계획한 반복 횟수(기본 10) **이고** 평균 측정값이 목표치를 만족 |
+| 불합격 | 반복 횟수는 채웠으나 평균 측정값이 목표치를 만족하지 못함 |
+| 수행 미완료 | 일부 회차가 실패하여 유효 수행 횟수가 모자람 |
+| 미수행 | 해당 테스트의 결과가 없음 |
+
+목표치는 `config/test.env` 의 `TARGET_*` 값입니다 (기본값 = 연구개발 목표치).
+
+## 3. 지표별 계산 방법
+
+### 3.1 지표 1 — 벡터 검색 응답 속도 (Latency)
+
+| 항목 | 내용 |
+|---|---|
+| 측정 방법 | VectorDBBench 의 직렬 검색(serial search): 접속 1개로 데이터셋의 테스트 질의 전체(Cohere 는 1,000개)를 하나씩 차례로 검색하며 질의마다 응답 시간을 잼 |
+| 회차 값 | 그 회차 직렬 검색의 **평균 응답 시간** |
+| 원천자료 | `results/search/run_NN/console.log` (및 `vectordb_bench.log`) 의 `search entire test_data: … avg_latency=0.0032 …` 줄. 단위는 초 |
+| 결과표 값 | 10개 회차 값의 산술평균 × 1000 (ms) |
+| 합격 기준 | 10 ms 이하 |
+| 함께 표시 | P99 응답 시간 — `result_*.json` 의 `results[0].metrics.serial_latency_p99` (초) |
+
+참고: VectorDBBench 의 결과 JSON 에는 직렬 검색의 P99, P95 만 들어 있고 평균은 로그에만 남습니다.
+그래서 평균은 로그의 `avg_latency=` 값을 사용합니다 (VectorDBBench 가 소수 넷째 자리, 즉 0.1 ms 단위로 반올림하여 출력).
+
+직접 확인:
+
+```bash
+grep -h "avg_latency=" results/search/run_*/console.log
+```
+
+### 3.2 지표 2 — 벡터 검색 정확도 (Recall@10)
+
+| 항목 | 내용 |
+|---|---|
+| 측정 방법 | 위 직렬 검색에서 질의마다 상위 10개(k=10) 결과를 데이터셋에 포함된 정답(ground truth)의 상위 10개와 비교. Recall = 정답에 포함된 결과 수 ÷ 10, 전체 질의 평균 |
+| 회차 값 | `result_*.json` 의 `results[0].metrics.recall` (0~1) |
+| 결과표 값 | 10개 회차 값의 산술평균 × 100 (%) |
+| 합격 기준 | 95 % 이상 |
+
+같은 데이터·같은 인덱스에 같은 질의를 반복하므로 2회차 이후 Recall 은 보통 1회차와 같습니다
+(매 회차 인덱스를 새로 만들게 하려면 `SEARCH_RELOAD_EACH_RUN=1`).
+
+직접 확인:
+
+```bash
+grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
+```
+
+### 3.3 지표 3 — 스트리밍 벡터 검색 처리량 (Throughput)
+
+| 항목 | 내용 |
+|---|---|
+| 측정 방법 | VectorDBBench 의 `StreamingPerformanceCase`. 별도 프로세스가 초당 500 row 를 일정한 속도로 계속 삽입하는 동안, 전체의 50 %, 80 % 가 삽입된 시점마다 동시 접속 5개, 10개로 각각 검색을 수행하여 QPS 를 측정 |
+| 단계 값 | 그 시점의 동시 접속 수별 QPS 가운데 최댓값 — `result_*.json` 의 `st_max_qps_list_list[i]` (`st_search_stage_list[i]` 가 50, 80 인 항목) |
+| 결과표 값 | 단계(50 %, 80 %)별로 10회 평균을 내고, **그중 낮은 쪽** |
+| 합격 기준 | 306 QPS 이상 |
+| 참고값 | 단계 `100` = 삽입이 모두 끝난 직후의 QPS. 삽입 중이 아니므로 판정에 쓰지 않음 |
+
+삽입이 실제로 계속되고 있었는지 확인하는 방법:
+
+- `console.log` 에서 `Insert 50% done`, `Insert 80% done` 줄과 그 직후의 검색 시작 로그의 시각
+- `summary.json` 의 `insert_duration_s`(실제 삽입 소요 시간) ≈ `ideal_insert_duration_s`(전체 row 수 ÷ 500).
+  Cohere 1M 이면 2,000초
+
+**VectorDBBench 명령행과 다른 점 (투명성을 위한 설명)**
+
+VectorDBBench 의 명령행(`vectordbbench altibasehnsw --case-type StreamingPerformanceCase`)에는 스트리밍 케이스의
+데이터셋, 삽입 속도, 측정 시점을 지정하는 옵션이 없어서 항상 기본값(Cohere **100K**, 500 row/s)으로 실행됩니다.
+측정 조건(Cohere **1M**)에 맞추기 위해 `bench/run_streaming.py` 는
+
+1. VectorDBBench 의 같은 명령(`altibasehnsw`)을 그대로 호출하되, 케이스 설정에 데이터셋·삽입 속도·측정 시점 값만 넣어 주고,
+2. (`STREAM_PRECREATE_INDEX=1` 일 때) 테이블을 만든 직후, 삽입을 시작하기 전에 **빈 테이블에 HNSW 인덱스를 먼저 만듭니다.**
+   VectorDBBench 의 Altibase 클라이언트는 인덱스 생성 함수(`optimize()`)를 삽입이 모두 끝난 뒤에만 부르기 때문에,
+   그대로 두면 삽입 중의 검색이 인덱스 없는 전수 검색이 됩니다. 그래서 테이블 생성 직후에 같은 `optimize()` 를 한 번
+   호출하도록 실행 시점에 끼워 넣습니다. 인덱스 생성 SQL 은 VectorDBBench 코드가 만드는 것 그대로이며 `console.log` 에
+   `creating HNSW index: CREATE INDEX …` 로 남습니다. 이후 삽입되는 row 는 삽입과 동시에 인덱스에 반영됩니다.
+
+VectorDBBench 의 소스 파일은 수정하지 않습니다. 삽입, 검색, QPS·Recall 계산은 모두 VectorDBBench 의 코드가 수행하고,
+실제 적용된 설정은 회차마다 `command.txt` 에 기록됩니다.
+
+### 3.4 지표 4 — Failover 후 마스터-대기 노드 간 벡터 데이터 정합성
+
+| 항목 | 내용 |
+|---|---|
+| 측정 방법 | `tests/altibase_failback_sync.py`. 동기(EAGER) 양방향 복제 상태에서 마스터에 초당 약 500 row 를 삽입하는 도중 마스터 Altibase 프로세스를 kill → 대기노드 전체 row 덤프 → 마스터 재기동 → 마스터 전체 row 덤프 → 비교 |
+| 회차 값 | 일치율 = 두 덤프 파일에 **동일하게** 존재하는 row 수 ÷ 두 파일 중 row 수가 많은 쪽 × 100 |
+| 원천자료 | `altibase_failback_out/cycle_NN_standby_before.tsv`, `cycle_NN_master_after.tsv`. 한 줄이 한 row (`id\|[벡터값…]`), id 순 정렬 |
+| 결과표 값 | 10개 회차 일치율의 산술평균 |
+| 합격 기준 | 100 % (모든 회차에서 두 파일이 완전히 동일) |
+
+직접 확인 (출력이 없으면 두 파일이 동일):
+
+```bash
+for i in 01 02 03 04 05 06 07 08 09 10; do diff -q results/repl_sync/altibase_failback_out/cycle_${i}_standby_before.tsv results/repl_sync/altibase_failback_out/cycle_${i}_master_after.tsv; done
+```
+
+row 수 확인:
+
+```bash
+wc -l results/repl_sync/altibase_failback_out/*.tsv
+```
+
+삽입 속도는 `output.log` 의 `ran ~6.176s, ~2900 rows committed (~459 rows/sec total)` 줄에서 확인합니다.
+
+### 3.5 지표 5 — 벡터 데이터 복제 지연 시간
+
+| 항목 | 내용 |
+|---|---|
+| 측정 방법 | `tests/altibase_async_repl_timing.py`. 비동기(LAZY, Altibase 기본) 복제 상태에서 마스터에 1,000 row 를 한 번에 삽입(1 commit). 삽입이 끝난 시각부터 대기노드의 `COUNT(*)` 가 목표 row 수에 도달한 시각까지를 0.001초 간격으로 확인하여 측정 |
+| 회차 값 | `output.log` 의 `cycle NN: insert …s \| replicate 0.010s \| total …s` 줄의 **replicate** 값 (초) |
+| 결과표 값 | 10개 회차 값의 산술평균 |
+| 합격 기준 | 1 초 이내 |
+
+직접 확인:
+
+```bash
+grep "cycle" results/repl_lag/output.log
+```
+
+## 4. 테스트 환경 기록
+
+`results/env/client_sysinfo.txt`, `server_sysinfo.txt` 에 다음이 기록됩니다.
+
+- OS, 커널, CPU 모델과 코어 수(`lscpu`), 메모리(`free`), 디스크
+- VectorDBBench 의 git commit (어느 버전의 테스트 프로그램으로 측정했는지)
+- 사용한 서버 이미지 이름
+- 테스트에 적용된 설정값 전체
+
+Docker 방식에서는 컨테이너 안에서 본 값입니다. Linux 장비에서는 장비의 CPU·메모리가 그대로 보이고,
+Windows Docker Desktop 에서는 WSL2 가상머신에 할당된 자원이 보입니다.
+
+`server_sysinfo.txt` 는 이중화 테스트 컨테이너(`avt-repl`)에서 기록한 것으로, 벤치마크 DB 컨테이너(`avt-db`)와 같은 장비입니다.
+
+## 5. 결과를 제출용으로 묶기
+
+Ubuntu:
+
+```bash
+tar czf altivector-test-results.tar.gz results
+```
+
+Windows PowerShell:
+
+```powershell
+Compress-Archive -Path results -DestinationPath altivector-test-results.zip
+```

@@ -1,0 +1,7 @@
+# NETWORK_MODE=host 일 때 compose.yaml 에 덧붙이는 설정 (Linux 전용)
+#   repl 컨테이너는 내부에서 21121/21122 포트를 쓰므로 db 와 겹치지 않게 bridge 로 둔다.
+services:
+  db:
+    network_mode: host
+  bench:
+    network_mode: host

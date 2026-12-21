@@ -1,0 +1,8 @@
+# NETWORK_MODE=bridge 일 때 compose.yaml 에 덧붙이는 설정
+services:
+  db:
+    ports:
+      - "${ALTIBASE_PORT}:${ALTIBASE_PORT}"
+  bench:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
