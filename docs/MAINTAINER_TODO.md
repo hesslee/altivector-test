@@ -65,7 +65,7 @@ docker build -f docker/Dockerfile -t altivector:dev .
 docker build -f docker/Dockerfile.release -t altivector:release docker
 ```
 
-- [ ] altivector 저장소에 추가된 `docker/Dockerfile.release` 와 수정된 `docker/README.md` 를 commit / push 합니다 (아직 commit 하지 않았습니다).
+- [x] altivector 저장소에 `docker/Dockerfile.release` 추가, `docker/README.md` 수정 — commit `43a5f8c` 로 `master` 에 push 했습니다.
 
 ### 1.2 Docker Hub 로그인
 
