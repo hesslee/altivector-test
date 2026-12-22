@@ -155,7 +155,7 @@ ALTIVECTOR_IMAGE=hesslee/altivector:1.0.0
 | `SEARCH_NUM_CONCURRENCY` | `1,5,10,20,30,40,60,80` | VectorDBBench 기본값. 지표 판정에는 쓰이지 않고(직렬 검색 값 사용) 참고용 최대 QPS 에만 영향. 줄이면 회차당 시간이 줄어듦 |
 | `STREAM_CONCURRENCIES` | `5,10` | VectorDBBench 스트리밍 케이스 기본값. QPS 는 이 중 최댓값이므로 **306 QPS 달성 여부에 직접 영향**. 평소 측정하던 동시 접속 수로 맞출 것 |
 | `STREAM_SEARCH_STAGES` | `0.5,0.8` | VectorDBBench 기본값 |
-| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 HNSW 인덱스를 만들어 둠. `0` 이면 인덱스 없이 삽입하며 검색(전수 검색) → [7.3](#73-스트리밍-케이스-인덱스-없이-검색하게-됨) 참고 |
+| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 HNSW 인덱스를 만들어 둠 (`--create-index-before-load`). `0` 이면 인덱스 없이 삽입하며 검색(전수 검색) → 7.3 참고 |
 | `STREAM_OPTIMIZE_AFTER_WRITE` | `0` | 삽입 완료 후 인덱스 재생성 + 재측정 생략(시간 절약). 지표는 "삽입 중" QPS 이므로 판정과 무관 |
 | `REPL_LAG_DIM`, `REPL_SYNC_DIM` | `128`, `128` | 테스트 프로그램의 기본값. 측정방법이 "상동(768차원)" 이므로 **768 로 해야 하는지** 판단 필요 |
 | `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` = 500 row/s | 테스트 프로그램 기본값은 10 × 500 (스레드당 500) 입니다. 평가지표 문구("초당 500row")에 맞춰 합계 500 으로 낮췄습니다. 로컬 확인 시 실제 약 460 row/s |
@@ -277,10 +277,10 @@ curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.
 
 ## 5. VectorDBBench 버전 고정
 
-벤치 이미지는 빌드할 때 `VDBBENCH_REF` (기본 `main`) 를 checkout 합니다. `main` 에 commit 이 더 쌓이면 심사 시점마다 테스트 프로그램이 달라질 수 있으므로,
+벤치 이미지는 빌드할 때마다 `VDBBENCH_REF` (기본 `main`) 가 가리키는 최신 commit 을 받습니다 (수동 설치의 4단계 스크립트도 같음). `main` 에 commit 이 더 쌓이면 심사 시점마다 테스트 프로그램이 달라질 수 있으므로,
 심사용 버전에 tag 를 붙이고 그 tag 를 쓰게 하는 것을 권합니다. (사용된 commit 은 어느 경우든 `results/env/*_sysinfo.txt` 에 기록됩니다.)
 
-현재 로컬 `main` 의 마지막 commit 은 `eae05c3` 입니다.
+현재 `main` 의 마지막 commit 은 `f15dfb9` 입니다. **키트는 이 commit 이후의 VectorDBBench 가 필요합니다** (스트리밍 옵션, 7장 참고).
 
 - [ ] PowerShell:
 
@@ -329,50 +329,24 @@ VDBBENCH_REF=altivector-test-v1
 
 ---
 
-## 7. VectorDBBench 에서 발견한 문제 (수정은 선택)
+## 7. VectorDBBench 에서 발견한 문제 (수정 완료)
 
-테스트 키트를 만들면서 `hesslee/VectorDBBench` 에서 문제 3건을 발견했습니다.
-**키트가 모두 우회하고 있으므로 고치지 않아도 테스트는 됩니다.** 다만 "원래의 테스트 방법 그대로"라는 설명을 더 깔끔하게 하려면 고치는 편이 좋습니다.
-VectorDBBench 저장소는 제가 수정하지 않았습니다.
+테스트 키트를 만들면서 `hesslee/VectorDBBench` 에서 발견한 문제 3건은 commit `f15dfb9` (2026-12-22, `main` 에 push 됨)에서 고쳤습니다.
+키트에 있던 우회 코드도 모두 걷어 냈고, 이제 키트는 VectorDBBench 의 표준 명령과 옵션만 씁니다.
 
-### 7.1 `vectordbbench altibasehnsw` 가 기본 옵션으로는 실행되지 않음
+| 문제 | VectorDBBench 에서 고친 내용 | 키트에서 걷어 낸 우회 |
+|---|---|---|
+| 7.1 `--tablespace` 를 주지 않으면 `Empty field(s): tablespace` 오류로 종료 | `AltibaseConfig` 에서 `tablespace` 를 빈 값 허용 목록에 추가 | 항상 `--tablespace SYS_TBS_MEM_DATA` 를 넘기던 것. `DB_TABLESPACE` 기본값은 이제 비어 있음 |
+| 7.2 `tests/altibase_failback_sync.py` 의 설치 경로가 개발 장비 경로로 고정 | 경로·포트를 환경변수(`ALTIBASE_HOME`, `ALTIBASE_HOME2`, `ALTIBASE_PORT_NO` 등)에서 읽음. 개인 경로 기본값은 삭제, 경로가 틀리면 안내 후 종료 | 프로그램을 불러와 `INST` 값을 바꿔 치던 것. 이제 `python tests/…` 를 그대로 실행 |
+| 7.3 스트리밍 케이스: 명령행으로 데이터셋 등을 고를 수 없고, 인덱스 없이 검색 | `--streaming-insert-rate` 등 스트리밍 옵션 추가(모든 DB 공통), Altibase 에 `--create-index-before-load` / `--create-index-after-load` 추가 | 케이스 설정을 끼워 넣고 `optimize()` 를 가로채던 것 |
 
-- 증상: `--tablespace` 를 주지 않으면 (기본값 빈 문자열) 다음 오류로 즉시 종료합니다.
+알아 둘 점:
 
-  ```
-  pydantic_core._pydantic_core.ValidationError: 1 validation error for AltibaseConfig
-    Value error, Empty field(s): tablespace
-  ```
-
-- 원인: `DBConfig.not_empty_field` 검증이 빈 문자열 필드를 거부하는데, `--tablespace` 옵션을 추가한 commit `270300c` 에서
-  `tablespace` 를 예외 목록에 넣지 않았습니다.
-- 키트의 우회: 항상 `--tablespace SYS_TBS_MEM_DATA` (기본 메모리 테이블스페이스 이름)를 명시해서 넘깁니다 (`DB_TABLESPACE` 설정).
-- 고치려면: `vectordb_bench/backend/clients/altibase/config.py` 의 `class AltibaseConfig(DBConfig):` 안에 한 줄 추가.
-
-  ```python
-      _extra_empty_skip: ClassVar[frozenset[str]] = frozenset({"tablespace"})
-  ```
-
-  (`milvus/config.py`, `aws_opensearch/config.py` 가 같은 방식으로 쓰고 있습니다. 이 수정은 제가 실행해 보지 않았습니다.)
-
-### 7.2 `tests/altibase_failback_sync.py` 의 설치 경로가 고정되어 있음
-
-- 파일 머리말에는 `ALTIBASE_HOME / ALTIBASE_HOME2` 환경변수로 바꿀 수 있다고 적혀 있지만, 실제 코드의 `INST` 는
-  `/home/hess/work/altidev4/altibase_home`, `…/altibase_home2` 로 고정되어 있어 다른 장비에서는 `server kill` / `server start` 가 실패합니다.
-- 키트의 우회: `bench/run_repl.py` 가 프로그램을 불러온 뒤 `INST` 의 경로만 현재 장비 값으로 바꾸고 `main()` 을 호출합니다.
-- 고치려면: `INST` 의 `home` 을 `os.environ.get("ALTIBASE_HOME", …)`, `os.environ.get("ALTIBASE_HOME2", …)` 로 읽게 하면 됩니다.
-  그러면 심사자가 `python tests/altibase_failback_sync.py` 를 원본 그대로 실행할 수도 있게 됩니다.
-
-### 7.3 스트리밍 케이스: 명령행으로 데이터셋을 고를 수 없고, 인덱스 없이 검색하게 됨
-
-- `vectordb_bench/cli/cli.py` 의 `get_custom_case_config()` 에 `StreamingPerformanceCase` 분기가 없어서, 명령행으로는 항상
-  **Cohere 100K**, 초당 500 row, 측정 시점 50 %/80 %, 동시 접속 5/10 으로만 실행됩니다 (측정 조건은 Cohere 1M).
-- Altibase 클라이언트는 `optimize()` 에서만 HNSW 인덱스를 만드는데, 스트리밍 케이스는 삽입이 끝난 뒤에야 `optimize()` 를 부릅니다.
-  그래서 그대로 실행하면 삽입 중의 검색은 **인덱스 없는 전수 검색**이 됩니다.
-- 키트의 우회 (`bench/run_streaming.py`): 케이스 설정값을 주입하고, 테이블 생성 직후(삽입 전)에 클라이언트의 `optimize()` 를
-  한 번 호출하도록 실행 시점에 끼워 넣어 빈 테이블에 HNSW 인덱스를 먼저 만듭니다 (VectorDBBench 소스는 수정하지 않음). 이 내용은 [RESULTS_GUIDE.md 3.3절](RESULTS_GUIDE.md#33-지표-3--스트리밍-벡터-검색-처리량-throughput)에 심사자가 볼 수 있게 적어 두었습니다.
-- **확인 부탁**: 그동안 306 QPS 를 어떤 방식(데이터셋, 인덱스 생성 시점, 동시 접속 수)으로 측정해 오셨는지와 이 우회 방식이 같은지 확인해 주세요.
-  다르면 맞춰 드리겠습니다.
+- 스트리밍 옵션을 주지 않으면 VectorDBBench 는 예전과 똑같이 동작합니다 (Cohere 100K, 초당 500 row).
+- Altibase 는 스트리밍 케이스에서 따로 지정하지 않아도 "삽입 전에 인덱스 생성"이 기본입니다. 그 밖의 케이스는 예전대로 적재 후 생성입니다.
+- 개발 장비에서 `ALTIBASE_HOME` 없이 `tests/altibase_failback_sync.py` 를 실행하면 이제 설정하라는 안내와 함께 종료합니다.
+- **확인 부탁**: 그동안 306 QPS 를 어떤 방식(데이터셋, 인덱스 생성 시점, 동시 접속 수)으로 측정해 오셨는지와 지금 방식
+  (Cohere 1M, 삽입 전 인덱스 생성, 동시 접속 5·10)이 같은지 확인해 주세요. 다르면 `config/test.env` 의 `STREAM_*` 값으로 맞출 수 있습니다.
 
 ---
 

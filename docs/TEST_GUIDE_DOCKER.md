@@ -624,7 +624,7 @@ STREAM_REPEAT=1
   | 파일 | 내용 |
   |---|---|
   | `summary.json` | 회차별·단계별 QPS 와 평균 |
-  | `run_NN/command.txt` | 실행 명령과 스트리밍 케이스 설정 (데이터셋, 삽입 속도, 측정 시점) |
+  | `run_NN/command.txt` | 그 회차에 실제로 실행한 VectorDBBench 명령 (데이터셋, 삽입 속도, 측정 시점, 인덱스 생성 시점이 옵션으로 보임) |
   | `run_NN/console.log` | 화면 출력 전체. `Insert 50% done`, `max_qps=` 등 |
   | `run_NN/vdbbench_result/Altibase/result_*.json` | `st_search_stage_list`(측정 시점), `st_max_qps_list_list`(시점별 최대 QPS), `st_recall_list` |
 
@@ -819,7 +819,7 @@ isql 을 끝낼 때는 `quit;` 를 입력합니다.
 | `REPEAT` | `10` | 각 지표의 반복 횟수 |
 | `K` | `10` | 검색 결과 개수 (Recall@10) |
 | `HNSW_M` / `HNSW_EF_CONSTRUCTION` / `HNSW_EF_SEARCH` | `16` / `200` / `100` | HNSW 인덱스·검색 파라미터 |
-| `DB_TABLESPACE` | `SYS_TBS_MEM_DATA` | 벤치마크 테이블의 테이블스페이스 (메모리) |
+| `DB_TABLESPACE` | (비어 있음) | 벤치마크 테이블의 테이블스페이스. 비워 두면 기본 메모리 테이블스페이스, `SYS_TBS_DISK_DATA` 면 디스크 |
 | `DB_MEM_MAX_DB_SIZE` | `20G` | 벤치마크 DB 의 메모리 DB 최대 크기 |
 | `SEARCH_CASE_TYPE` | `Performance768D1M` | Cohere Medium 1M, 768차원, cosine |
 | `SEARCH_RELOAD_EACH_RUN` | `0` | `1` 이면 매 회차 다시 적재·인덱스 생성 |
@@ -827,7 +827,7 @@ isql 을 끝낼 때는 `quit;` 를 입력합니다.
 | `STREAM_INSERT_RATE` | `500` | 초당 삽입 row 수 |
 | `STREAM_SEARCH_STAGES` | `0.5,0.8` | QPS 를 재는 시점 (삽입 진행률) |
 | `STREAM_CONCURRENCIES` | `5,10` | 동시 검색 접속 수. QPS 는 이 중 최댓값 |
-| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 테이블에 HNSW 인덱스를 만들어 둠 |
+| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 테이블에 HNSW 인덱스를 만들어 둠 (VectorDBBench 의 `--create-index-before-load`) |
 | `REPL_LAG_ROWS` | `1000` | 회차당 삽입 row 수 |
 | `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` | 삽입 스레드 수 × 스레드당 초당 row 수 = 초당 500 row |
 | `TARGET_*` | | 합격 기준 (목표치) |

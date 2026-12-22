@@ -42,8 +42,8 @@ def build_cmd(run_no, reload_each):
     ]
     if c.env("HNSW_PARALLEL"):
         cmd += ["--parallel", c.env("HNSW_PARALLEL")]
-    if c.env("DB_TABLESPACE", "SYS_TBS_MEM_DATA"):
-        cmd += ["--tablespace", c.env("DB_TABLESPACE", "SYS_TBS_MEM_DATA")]
+    if c.env("DB_TABLESPACE"):
+        cmd += ["--tablespace", c.env("DB_TABLESPACE")]
     if run_no > 1 and not reload_each:
         cmd += ["--skip-drop-old", "--skip-load"]
     return cmd
@@ -161,7 +161,7 @@ def summarize(runs, planned, reload_each, finished):
             "ef_construction": c.env("HNSW_EF_CONSTRUCTION", "200"),
             "ef_search": c.env("HNSW_EF_SEARCH", "100"),
             "num_concurrency": c.env("SEARCH_NUM_CONCURRENCY", "1,5,10,20,30,40,60,80"),
-            "tablespace": c.env("DB_TABLESPACE", "SYS_TBS_MEM_DATA"),
+            "tablespace": c.env("DB_TABLESPACE") or "(기본 메모리 테이블스페이스)",
             "reload_each_run": reload_each,
             **c.altibase_conn_info(),
         },

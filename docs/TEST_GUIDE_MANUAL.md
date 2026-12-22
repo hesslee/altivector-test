@@ -264,11 +264,12 @@ diff results/repl_sync/altibase_failback_out/cycle_01_standby_before.tsv results
 
 ### 이중화 테스트 프로그램을 직접 실행하는 경우
 
-`./manual/avt.sh run repl-lag` 는 내부적으로 VectorDBBench 저장소의 테스트 프로그램을 그대로 불러 실행합니다.
-프로그램 안에 Altibase 설치 경로가 개발 장비 기준(`/home/hess/work/altidev4/...`)으로 적혀 있어서,
-`avt.sh` 는 그 경로 값만 현재 장비의 설치 위치로 바꿔 준 뒤 프로그램의 `main()` 을 호출합니다 (`bench/run_repl.py`).
+`./manual/avt.sh run repl-lag` 와 `run repl-sync` 는 VectorDBBench 저장소의 테스트 프로그램을 그대로 실행합니다
+(`python tests/altibase_async_repl_timing.py`, `python tests/altibase_failback_sync.py`).
+두 인스턴스의 설치 경로와 포트, 반복 횟수는 환경변수로 넘기며, 실제로 넘긴 값은 `results/repl_*/command.txt` 에 남습니다.
 
-복제 지연 테스트는 설치 경로를 쓰지 않으므로 다음과 같이 원본 그대로 실행할 수도 있습니다.
+같은 프로그램을 직접 실행할 수도 있습니다. `manual/env.sh` 가 1번 인스턴스 경로를 `ALTIBASE_HOME` 으로 설정하고,
+프로그램은 2번 인스턴스를 `${ALTIBASE_HOME}2` 에서 찾습니다.
 
 ```bash
 source manual/env.sh
@@ -281,6 +282,12 @@ cd work/VectorDBBench
 ```bash
 python tests/altibase_async_repl_timing.py
 ```
+
+```bash
+python tests/altibase_failback_sync.py
+```
+
+(반복 횟수 등은 `LR_CYCLES`, `FB_CYCLES` 같은 환경변수로 바꿉니다. 각 프로그램 파일의 머리말에 목록이 있습니다.)
 
 ## 7. 서버 관리와 직접 확인
 

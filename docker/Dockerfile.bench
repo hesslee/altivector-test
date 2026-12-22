@@ -33,9 +33,10 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
 RUN uv python install ${PYTHON_VERSION} && uv venv --python ${PYTHON_VERSION} /opt/venv
 
 # VectorDBBench (공개 저장소) + Altibase 클라이언트 의존성(pyodbc)
-RUN git clone ${VDBBENCH_REPO} /opt/VectorDBBench \
-    && cd /opt/VectorDBBench \
-    && git checkout ${VDBBENCH_REF} \
+# (ADD <git 주소>#<ref> 는 빌드할 때마다 ref 가 가리키는 commit 을 확인하므로, 저장소가 바뀌면 캐시를 쓰지 않고
+#  새로 받는다. RUN git clone 은 한번 캐시되면 저장소가 바뀌어도 옛 소스를 계속 쓴다.)
+ADD --keep-git-dir=true ${VDBBENCH_REPO}#${VDBBENCH_REF} /opt/VectorDBBench
+RUN cd /opt/VectorDBBench \
     && git rev-parse HEAD > /opt/VectorDBBench/.avtest_commit \
     && uv pip install -e ".[altibase]" \
     && python -c "import pyodbc, vectordb_bench; print('vectordb_bench ok')"

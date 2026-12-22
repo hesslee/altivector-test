@@ -268,8 +268,8 @@ def build():
         ["3", "`results/streaming/run_NN/`",
          "`command.txt`, `console.log`, `vectordb_bench.log`, `vdbbench_result/**/result_*.json`"],
         ["4", "`results/repl_sync/`",
-         "`output.log`, `altibase_failback_out/cycle_NN_standby_before.tsv`, `cycle_NN_master_after.tsv`"],
-        ["5", "`results/repl_lag/`", "`output.log`"],
+         "`command.txt`, `output.log`, `altibase_failback_out/cycle_NN_standby_before.tsv`, `cycle_NN_master_after.tsv`"],
+        ["5", "`results/repl_lag/`", "`command.txt`, `output.log`"],
         ["환경", "`results/env/`", "`server_sysinfo.txt`, `client_sysinfo.txt`"],
     ]))
     md.append("")

@@ -24,6 +24,7 @@ results/
 │   └─ run_01/ … run_10/      (search 와 같은 구성)
 ├─ repl_sync/                 지표 4
 │   ├─ summary.json
+│   ├─ command.txt            실행한 명령과 넘긴 환경변수
 │   ├─ output.log             테스트 프로그램 출력 전체
 │   └─ altibase_failback_out/
 │        ├─ cycle_01_standby_before.tsv   마스터 kill 직후 대기노드 전체 row
@@ -31,6 +32,7 @@ results/
 │        └─ …  (cycle_10 까지. 차이가 있으면 cycle_NN_diff.txt 도 생성)
 ├─ repl_lag/                  지표 5
 │   ├─ summary.json
+│   ├─ command.txt            실행한 명령과 넘긴 환경변수
 │   └─ output.log             테스트 프로그램 출력 전체
 ├─ env/
 │   ├─ client_sysinfo.txt     클라이언트 쪽 사양, 버전, 테스트 설정
@@ -108,20 +110,23 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 - `summary.json` 의 `insert_duration_s`(실제 삽입 소요 시간) ≈ `ideal_insert_duration_s`(전체 row 수 ÷ 500).
   Cohere 1M 이면 2,000초
 
-**VectorDBBench 명령행과 다른 점 (투명성을 위한 설명)**
+**실행하는 명령**
 
-VectorDBBench 의 명령행(`vectordbbench altibasehnsw --case-type StreamingPerformanceCase`)에는 스트리밍 케이스의
-데이터셋, 삽입 속도, 측정 시점을 지정하는 옵션이 없어서 항상 기본값(Cohere **100K**, 500 row/s)으로 실행됩니다.
-측정 조건(Cohere **1M**)에 맞추기 위해 `bench/run_streaming.py` 는
+`bench/run_streaming.py` 는 VectorDBBench 의 표준 명령을 회차마다 한 번씩 실행합니다. 측정 조건은 모두 명령행 옵션입니다.
 
-1. VectorDBBench 의 같은 명령(`altibasehnsw`)을 그대로 호출하되, 케이스 설정에 데이터셋·삽입 속도·측정 시점 값만 넣어 주고,
-2. (`STREAM_PRECREATE_INDEX=1` 일 때) 테이블을 만든 직후, 삽입을 시작하기 전에 **빈 테이블에 HNSW 인덱스를 먼저 만듭니다.**
-   VectorDBBench 의 Altibase 클라이언트는 인덱스 생성 함수(`optimize()`)를 삽입이 모두 끝난 뒤에만 부르기 때문에,
-   그대로 두면 삽입 중의 검색이 인덱스 없는 전수 검색이 됩니다. 그래서 테이블 생성 직후에 같은 `optimize()` 를 한 번
-   호출하도록 실행 시점에 끼워 넣습니다. 인덱스 생성 SQL 은 VectorDBBench 코드가 만드는 것 그대로이며 `console.log` 에
-   `creating HNSW index: CREATE INDEX …` 로 남습니다. 이후 삽입되는 row 는 삽입과 동시에 인덱스에 반영됩니다.
+```
+vectordbbench altibasehnsw --case-type StreamingPerformanceCase
+    --dataset-with-size-type "Medium Cohere (768dim, 1M)"
+    --streaming-insert-rate 500 --streaming-search-stages 0.5,0.8 --streaming-concurrencies 5,10
+    --create-index-before-load ...
+```
 
-VectorDBBench 의 소스 파일은 수정하지 않습니다. 삽입, 검색, QPS·Recall 계산은 모두 VectorDBBench 의 코드가 수행하고,
+`--create-index-before-load` 는 테이블을 만든 직후, 삽입을 시작하기 전에 **빈 테이블에 HNSW 인덱스를 먼저 만들라**는 옵션입니다
+(pgvector 등 다른 DB 클라이언트에도 같은 이름의 옵션이 있습니다). 이후 삽입되는 row 는 삽입과 동시에 인덱스에 반영되므로,
+삽입 중의 검색도 인덱스를 사용합니다. 인덱스를 만든 시점은 `console.log` 에서 `creating HNSW index: CREATE INDEX …` 줄이
+`Init runner` 줄보다 앞에 있는 것으로 확인할 수 있습니다.
+
+삽입, 검색, QPS·Recall 계산은 모두 VectorDBBench 의 코드가 수행합니다. 키트는 명령을 반복 실행하고 결과 파일을 모을 뿐입니다.
 실제 적용된 설정은 회차마다 `command.txt` 에 기록됩니다.
 
 ### 3.4 지표 4 — Failover 후 마스터-대기 노드 간 벡터 데이터 정합성

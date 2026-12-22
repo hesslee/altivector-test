@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """지표 4(Failover 후 정합성), 지표 5(복제 지연 시간) 측정.
 
-VectorDBBench 저장소의 이중화 테스트 프로그램을 수정 없이 그대로 불러서 실행한다.
+VectorDBBench 저장소의 이중화 테스트 프로그램을 그대로 실행한다 (python tests/<프로그램>).
   lag  : tests/altibase_async_repl_timing.py   (비동기 복제, 1,000 row 삽입 후 대기노드 반영 시간)
   sync : tests/altibase_failback_sync.py       (동기 복제, 삽입 중 마스터 kill 후 재기동, 노드간 비교)
 
-테스트 프로그램 안에는 Altibase 설치 경로가 개발 장비 기준으로 적혀 있으므로,
-이 스크립트는 "설치 경로/포트" 값만 현재 장비에 맞게 바꿔 준 뒤 프로그램의 main() 을 호출한다.
+두 인스턴스의 설치 경로와 포트, 반복 횟수 등은 프로그램이 읽는 환경변수로 넘긴다
+(ALTIBASE_HOME, ALTIBASE_HOME2, ALTIBASE_PORT_NO, ALTIBASE_PORT_NO2, ..., LR_*, FB_*).
 
 두 Altibase 인스턴스가 이 스크립트를 실행하는 장비(컨테이너)에 함께 떠 있어야 한다.
   1번(마스터)  : $AVT_INSTANCE_BASE/altibase_home   포트 21121, 복제 포트 31121
@@ -15,12 +15,14 @@ VectorDBBench 저장소의 이중화 테스트 프로그램을 수정 없이 그
 원천자료
   results/repl_lag/output.log                    테스트 프로그램 출력 전체
   results/repl_sync/output.log                   테스트 프로그램 출력 전체
+  results/repl_*/command.txt                     실행한 명령과 넘긴 환경변수
   results/repl_sync/altibase_failback_out/       회차별 대기노드/마스터노드 전체 row 덤프(*.tsv)
 요약: results/repl_lag/summary.json, results/repl_sync/summary.json
 """
-import importlib.util
 import os
 import re
+import shlex
+import subprocess
 import sys
 
 import avt_common as c
@@ -43,14 +45,34 @@ def instance_layout():
     }
 
 
-def load_program(kind):
+def run_program(kind, d, layout, settings):
+    """테스트 프로그램을 별도 프로세스로 실행하고 출력을 그대로 기록한다. 종료 코드를 돌려준다."""
     path = os.path.join(c.vdbbench_dir(), "tests", PROGRAMS[kind])
     if not os.path.isfile(path):
-        sys.exit(f"[avt] 테스트 프로그램이 없습니다: {path}")
-    spec = importlib.util.spec_from_file_location(f"avt_{kind}", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod, path
+        print(f"[avt] 테스트 프로그램이 없습니다: {path}")
+        return 3
+    passed = dict(settings)
+    passed.update({
+        "ALTIBASE_HOME": layout["s1"]["home"], "ALTIBASE_HOME2": layout["s2"]["home"],
+        "ALTIBASE_PORT_NO": layout["s1"]["port"], "ALTIBASE_PORT_NO2": layout["s2"]["port"],
+        "ALTIBASE_REPLICATION_PORT_NO": layout["s1"]["repl_port"],
+        "ALTIBASE_REPLICATION_PORT_NO2": layout["s2"]["repl_port"],
+    })
+    cmd = [sys.executable, "-u", os.path.join("tests", PROGRAMS[kind])]
+    with open(os.path.join(d, "command.txt"), "w", encoding="utf-8") as f:
+        f.write(f"# 실행 위치: {c.vdbbench_dir()}\n# 시작 시각: {c.now()}\n")
+        f.write("# 넘긴 환경변수:\n")
+        for k in sorted(passed):
+            f.write(f"export {k}={shlex.quote(str(passed[k]))}\n")
+        f.write(shlex.join(cmd) + "\n")
+    print(f"[avt] 테스트 프로그램: {path}")
+    print("[avt] 환경변수: " + " ".join(f"{k}={passed[k]}" for k in sorted(passed)) + "\n", flush=True)
+    proc = subprocess.Popen(cmd, cwd=c.vdbbench_dir(), env={**os.environ, **{k: str(v) for k, v in passed.items()}},
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    return proc.wait()
 
 
 def check_instances(layout):
@@ -105,29 +127,18 @@ LAG_LINE = re.compile(
 
 def run_lag():
     d = c.fresh_test_dir("repl_lag")
-    os.environ["LR_ROWS"] = c.env("REPL_LAG_ROWS", "1000")
-    os.environ["LR_CYCLES"] = str(c.repeat("REPL_LAG_CYCLES"))
-    os.environ["LR_DIM"] = c.env("REPL_LAG_DIM", "128")
+    settings = {"LR_ROWS": c.env("REPL_LAG_ROWS", "1000"), "LR_CYCLES": str(c.repeat("REPL_LAG_CYCLES")),
+                "LR_DIM": c.env("REPL_LAG_DIM", "128")}
     layout = instance_layout()
     log_path = os.path.join(d, "output.log")
     sys.stdout = c.Tee(log_path)
-    c.banner(f"지표 5: 복제 지연 시간  (비동기 복제, {os.environ['LR_ROWS']} row x {os.environ['LR_CYCLES']}회, "
-             f"dim {os.environ['LR_DIM']})")
+    c.banner(f"지표 5: 복제 지연 시간  (비동기 복제, {settings['LR_ROWS']} row x {settings['LR_CYCLES']}회, "
+             f"dim {settings['LR_DIM']})")
     print(f"[avt] 시작 시각: {c.now()}")
     if not check_instances(layout):
         return finish_lag(d, log_path, 2)
     drop_bench_table(layout)
-    mod, path = load_program("lag")
-    print(f"[avt] 테스트 프로그램: {path}")
-    for name in ("s1", "s2"):
-        mod.INST[name].update({k: v for k, v in layout[name].items() if k in mod.INST[name]})
-    print(f"[avt] 인스턴스 설정: {mod.INST}\n")
-    try:
-        rc = mod.main()
-    except Exception as e:  # noqa: BLE001
-        print(f"[avt] 테스트 프로그램 오류: {e!r}")
-        rc = 3
-    return finish_lag(d, log_path, rc)
+    return finish_lag(d, log_path, run_program("lag", d, layout, settings))
 
 
 def finish_lag(d, log_path, rc):
@@ -174,33 +185,21 @@ def run_sync():
     outdir = os.path.join(d, "altibase_failback_out")
     loaders = c.env("REPL_SYNC_LOADERS", "10")
     rate = c.env("REPL_SYNC_RATE_PER_LOADER", "50")
-    os.environ["FB_CYCLES"] = str(c.repeat("REPL_SYNC_CYCLES"))
-    os.environ["FB_LOADERS"] = loaders
-    os.environ["FB_RATE"] = rate
-    os.environ["FB_DIM"] = c.env("REPL_SYNC_DIM", "128")
-    os.environ["FB_PRE_KILL_MIN"] = c.env("REPL_SYNC_PRE_KILL_MIN", "5.001")
-    os.environ["FB_PRE_KILL_MAX"] = c.env("REPL_SYNC_PRE_KILL_MAX", "9.999")
-    os.environ["FB_OUTDIR"] = outdir
+    settings = {"FB_CYCLES": str(c.repeat("REPL_SYNC_CYCLES")), "FB_LOADERS": loaders, "FB_RATE": rate,
+                "FB_DIM": c.env("REPL_SYNC_DIM", "128"),
+                "FB_PRE_KILL_MIN": c.env("REPL_SYNC_PRE_KILL_MIN", "5.001"),
+                "FB_PRE_KILL_MAX": c.env("REPL_SYNC_PRE_KILL_MAX", "9.999"),
+                "FB_OUTDIR": outdir}
     layout = instance_layout()
     log_path = os.path.join(d, "output.log")
     sys.stdout = c.Tee(log_path)
     c.banner(f"지표 4: Failover 후 정합성  (동기 복제, {loaders} 스레드 x {rate} row/s = "
-             f"{int(loaders) * int(rate)} row/s 삽입 중 마스터 kill, {os.environ['FB_CYCLES']}회)")
+             f"{int(loaders) * int(rate)} row/s 삽입 중 마스터 kill, {settings['FB_CYCLES']}회)")
     print(f"[avt] 시작 시각: {c.now()}")
     if not check_instances(layout):
         return finish_sync(d, outdir, 2)
     drop_bench_table(layout)
-    mod, path = load_program("sync")
-    print(f"[avt] 테스트 프로그램: {path}")
-    for name in ("s1", "s2"):
-        mod.INST[name].update(layout[name])
-    print(f"[avt] 인스턴스 설정: {mod.INST}\n")
-    try:
-        rc = mod.main()
-    except Exception as e:  # noqa: BLE001
-        print(f"[avt] 테스트 프로그램 오류: {e!r}")
-        rc = 3
-    return finish_sync(d, outdir, rc)
+    return finish_sync(d, outdir, run_program("sync", d, layout, settings))
 
 
 def finish_sync(d, outdir, rc):

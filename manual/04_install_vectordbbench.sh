@@ -16,8 +16,12 @@ if [ ! -d "$VDBBENCH_DIR/.git" ]; then
     mkdir -p "$(dirname "$VDBBENCH_DIR")"
     git clone "$VDBBENCH_REPO" "$VDBBENCH_DIR"
 fi
-git -C "$VDBBENCH_DIR" fetch --quiet origin || true
+git -C "$VDBBENCH_DIR" fetch --quiet origin || echo "    (경고) 저장소에서 새 내용을 받아오지 못했습니다. 이미 받아 둔 소스를 씁니다."
 git -C "$VDBBENCH_DIR" checkout --quiet "$VDBBENCH_REF"
+# 브랜치 이름이면 저장소의 최신 commit 으로 맞춘다 (다시 실행했을 때 옛 소스에 머물지 않도록)
+if git -C "$VDBBENCH_DIR" rev-parse --verify --quiet "refs/remotes/origin/$VDBBENCH_REF" >/dev/null; then
+    git -C "$VDBBENCH_DIR" merge --quiet --ff-only "origin/$VDBBENCH_REF"
+fi
 echo "    commit: $(git -C "$VDBBENCH_DIR" rev-parse HEAD)"
 
 echo "==> Python 3.11 가상환경: $AVT_VENV"
