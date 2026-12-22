@@ -25,24 +25,33 @@
 심사기관은 비공개 저장소(`hesslee/altivector`)에 접근할 수 없으므로, 빌드된 이미지를 Docker Hub 에 public 으로 올려야 합니다.
 이 테스트 키트는 `hesslee/altivector:latest` 를 내려받도록 되어 있습니다.
 
-### 1.1 이미지가 최신 소스로 빌드된 것인지 확인
+### 1.1 올릴 이미지: `altivector:release` (배포용)
 
-현재 이 PC 에 있는 이미지와 소스의 시각은 다음과 같습니다.
+altivector 저장소에는 이미지가 두 가지 있습니다.
 
-| 항목 | 값 |
-|---|---|
-| 로컬 이미지 `altivector:dev` | 2026-10-04 16:11:44 빌드 (749 MB) |
-| altivector 저장소 마지막 commit `a5895da` | 2026-10-04 16:13:06 (`rp: sender-side VECTOR validation walks the table columns…`) |
-| 그 앞 commit `0d202bc` | 2026-10-04 15:42:48 (`docker: ALTIBASE_REPLICATION_PORT_NO sets REPLICATION_PORT_NO…`) |
+| 이미지 | 만드는 파일 | 용도 |
+|---|---|---|
+| `altivector:dev` | `docker/Dockerfile` | 개발·디버깅용. 심볼이 남아 있고 엔진 정적 라이브러리(`lib/*.a`), `test/`, python3 포함. **공개하지 않습니다** |
+| `altivector:release` | `docker/Dockerfile.release` | 배포용. `altivector:dev` 의 `altibase_home` 을 다시 포장한 것. **Docker Hub 에는 이것을 올립니다** |
 
-이미지 빌드 시각이 마지막 commit 시각보다 1분 22초 빠르지만, **이미지는 마지막 commit 의 소스와 같은 내용으로 빌드된 것으로 확인되었습니다.**
+`altivector:release` 의 내용 (2026-12-22 에 이 PC 에서 빌드해 확인, 464 MB):
 
-- 확인 방법 (2026-12-22): 작업 폴더에 변경이 없는 상태(`git status` 깨끗함, HEAD = `a5895da`)에서 아래 명령으로 다시 빌드했더니,
-  소스를 복사하는 단계(`COPY . /src/`)와 컴파일 단계를 포함한 모든 단계가 `CACHED` 로 나왔습니다.
-  Docker 는 복사할 파일의 내용이 하나라도 다르면 그 단계부터 다시 실행하므로, 기존 이미지가 `a5895da` 와 같은 소스로 만들어졌다는 뜻입니다.
-- 그래서 이미지의 빌드 시각은 그대로 2026-10-04 16:11:44 입니다 (다시 컴파일하지 않았음).
+- 릴리즈 모드 빌드입니다. `altibase -v` 에 `...-release-GCC11.4.0` 로 표시됩니다.
+  (`docker/Dockerfile` 이 `./configure --with-build_mode=release` 로 빌드합니다. `--enable-product` 를 주지 않으면 기본값이 `hdb` 입니다.)
+  릴리즈 모드가 아닌 이미지로 `Dockerfile.release` 를 빌드하면 빌드가 실패하도록 되어 있습니다.
+- 실행에 필요한 라이브러리만 설치되어 있습니다 (`libncurses5`, `unixodbc`, `locales`, `procps`). 컴파일러, python3, `test/` 는 없습니다.
+- 실행 파일과 공유 라이브러리의 심볼 테이블·디버그 정보를 제거했습니다 (`bin/altibase` 의 C++ 심볼 19,138개 → 4개).
+  비정상 종료 시의 콜스택 분석은 그대로 됩니다: 서버는 주소만 기록하고 `dumptrc -c` 가 자기 안에 내장된 함수 이름 표로 풀어 주기 때문입니다
+  (두 이미지에서 서버에 SIGABRT 를 보내 같은 결과가 나오는 것을 확인). 같은 이유로 서버의 함수 이름은 `bin/dumptrc` 안에 남아 있습니다.
+- 실행에 필요 없는 `lib/*.a`, `lib/*.o`, `bin/altibase.map`, `include/`, `sample/`, `altiMon` 을 뺐습니다.
+- OpenSSL 1.0.2 라이브러리를 뺐습니다 (지원 종료된 버전, SSL 접속을 쓸 때만 필요). 이 이미지에서는 SSL 접속을 쓸 수 없습니다.
+- 소스코드는 들어 있지 않습니다. 다만 추적 메시지용 소스 파일 경로 문자열(`/src/src/sm/...cpp` 형태, 약 1,400개)은 프로그램 본문의 일부라서 남아 있습니다.
 
-- [x] 다시 빌드해 확인 완료. 소스를 바꾼 뒤에 다시 빌드할 때는 PowerShell:
+`altivector:dev` 는 그대로 두었습니다 (2026-10-04 16:11:44 빌드, 749 MB). 이 이미지는 altivector 저장소의 마지막 commit `a5895da` 와
+같은 소스로 빌드된 것임을 확인했습니다 (작업 폴더에 변경이 없는 상태에서 다시 빌드했을 때 모든 단계가 `CACHED`).
+
+- [x] `altivector:release` 빌드 (이 PC 에 만들어 두었습니다).
+- [ ] altivector 소스를 바꿨거나 다른 PC 에서 작업한다면 다시 빌드합니다. PowerShell:
 
 ```powershell
 cd C:\Users\ALTIBASE\Downloads\altivector
@@ -51,6 +60,12 @@ cd C:\Users\ALTIBASE\Downloads\altivector
 ```powershell
 docker build -f docker/Dockerfile -t altivector:dev .
 ```
+
+```powershell
+docker build -f docker/Dockerfile.release -t altivector:release docker
+```
+
+- [ ] altivector 저장소에 추가된 `docker/Dockerfile.release` 와 수정된 `docker/README.md` 를 commit / push 합니다 (아직 commit 하지 않았습니다).
 
 ### 1.2 Docker Hub 로그인
 
@@ -67,11 +82,11 @@ docker login -u hesslee
 - [ ] PowerShell:
 
 ```powershell
-docker tag altivector:dev hesslee/altivector:1.0.0
+docker tag altivector:release hesslee/altivector:1.0.0
 ```
 
 ```powershell
-docker tag altivector:dev hesslee/altivector:latest
+docker tag altivector:release hesslee/altivector:latest
 ```
 
 ### 1.4 올리기
@@ -213,7 +228,7 @@ git push origin main
 
 "수동 설치용 빌드 패키지를 어디에 올릴 것인가"에 대한 제안입니다: **이 저장소(altivector-test)의 GitHub Release 첨부 파일**.
 
-- 저장소가 public 이면 누구나 로그인 없이 `curl` 로 받을 수 있고, 파일 하나당 2 GB 까지 됩니다 (패키지는 약 128 MB).
+- 저장소가 public 이면 누구나 로그인 없이 `curl` 로 받을 수 있고, 파일 하나당 2 GB 까지 됩니다 (패키지는 약 71 MB).
 - 테스트 키트와 같은 곳에 있어서 심사기관이 다른 사이트를 찾아갈 필요가 없습니다.
 - 올리지 않아도 수동 설치는 가능합니다. `manual/02_get_package.sh` 는 내려받기에 실패하면 Docker Hub 이미지에서 패키지를 추출합니다
   (말씀하신 "이미지를 받은 뒤 그 안의 패키지를 추출하는 방법". `extract-package` 명령으로 구현되어 있습니다).
@@ -222,7 +237,7 @@ git push origin main
 ### 4.1 패키지 만들기
 
 Docker Hub 에 올린 것과 같은 이미지에서 꺼냅니다. 이미 `dist\altivector-linux-x86_64.tar.gz` 가 있습니다
-(제가 `altivector:dev` 에서 꺼낸 것, 127,686,224 bytes). 1.1 에서 이미지를 다시 빌드했다면 다시 만드세요.
+(제가 `altivector:release` 에서 꺼낸 것, 71,158,043 bytes). 1.1 에서 이미지를 다시 빌드했다면 다시 만드세요.
 
 - [ ] (다시 만드는 경우만) `config\test.env` 의 `ALTIVECTOR_IMAGE` 가 올린 이미지를 가리키는지 확인한 뒤 PowerShell:
 
@@ -252,7 +267,7 @@ gh release create v1.0.0 dist/altivector-linux-x86_64.tar.gz --repo hesslee/alti
 
 ### 4.3 확인
 
-- [ ] PowerShell (크기가 약 128 MB 로 나오면 정상):
+- [ ] PowerShell (크기가 약 71 MB 로 나오면 정상):
 
 ```powershell
 curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.0/altivector-linux-x86_64.tar.gz | findstr /i "HTTP content-length"
@@ -363,18 +378,18 @@ VectorDBBench 저장소는 제가 수정하지 않았습니다.
 
 ## 8. 내가 확인한 것과 확인하지 못한 것
 
-### 확인한 것 (이 PC, Windows 11 + Docker Desktop, 서버 이미지 `altivector:dev`)
+### 확인한 것 (이 PC, Windows 11 + Docker Desktop, 서버 이미지 `altivector:release`)
 
 | 항목 | 결과 |
 |---|---|
 | 벤치 이미지 빌드 (`build`) | 성공 |
-| `test repl-lag` (2회) | 성공. 평균 복제 지연 0.008초 |
-| `test repl-sync` (2회, 10×50 row/s) | 성공. 2회 모두 100 % 일치 (2,900 / 3,700 row) |
-| `test search` (OpenAI 50K 1536차원, 2회) | 성공. Recall@10 0.9947, 평균 Latency 4.0 ms |
-| `test streaming` (OpenAI 50K, 초당 100 row 삽입, 1회) | 성공. 삽입 중 QPS: 50 % 시점 1,327.7 / 80 % 시점 1,263.4. 삽입 전 빈 인덱스 생성 확인 |
+| `test repl-lag` (2회) | 성공. 평균 복제 지연 0.006초 |
+| `test repl-sync` (2회, 10×50 row/s) | 성공. 2회 모두 100 % 일치 (4,700 / 3,600 row) |
+| `test search` (OpenAI 50K 1536차원, 2회) | 성공. Recall@10 0.9939, 평균 Latency 4.05 ms |
+| `test streaming` (OpenAI 50K, 초당 100 row 삽입, 1회) | 성공. 삽입 중 QPS: 50 % 시점 1,631.6 / 80 % 시점 1,536.3. 삽입 전 빈 인덱스 생성 확인 |
 | `report`, `collect` (bash, PowerShell 양쪽) | 성공. `results/REPORT.md`, `REPORT.html`, `report.json` 생성, 소규모 설정에서 5개 지표 모두 `합격` 표시 |
 | `LOCAL_ROLE=server` / `client` 의 차단 동작 | 확인 (다른 역할의 테스트를 실행하면 안내 메시지와 함께 중단) |
-| `extract-package` (PowerShell 실행기) | 성공. 127,686,224 bytes |
+| `extract-package` | 성공. 약 71 MB (`altivector:release` 기준, bash·PowerShell 실행기 모두) |
 | Windows 실행기 `avtest.cmd` / `avtest.ps1` | `help`, `config`, `status`, `extract-package` 확인 (한글 출력 정상) |
 | Git Bash 에서 `avtest.sh` | `config`, `build`, `test …` 확인 |
 | 수동 설치 스크립트 (`manual/01`~`04`, `avt.sh`, `server.sh`) | 아무것도 없는 `ubuntu:22.04`, `ubuntu:24.04` 컨테이너에서 일반 사용자(sudo)로 수행 성공: 패키지 설치 → 인스턴스 2개 기동 → VectorDBBench 설치 → `check` → `repl-lag` (22.04 는 `repl-sync`, `report` 까지) |
@@ -410,9 +425,9 @@ VectorDBBench 저장소는 제가 수정하지 않았습니다.
 
 | 항목 | 상태 |
 |---|---|
-| `config\test.env` | 소규모 확인용 값으로 되어 있음 (`ALTIVECTOR_IMAGE=altivector:dev`, `REPEAT=2`, OpenAI 50K 등). git 에는 올라가지 않음. 공식 값으로 쓰려면 `Copy-Item config\test.env.example config\test.env -Force` |
+| `config\test.env` | 소규모 확인용 값으로 되어 있음 (`ALTIVECTOR_IMAGE=altivector:release`, `REPEAT=2`, OpenAI 50K 등). git 에는 올라가지 않음. 공식 값으로 쓰려면 `Copy-Item config\test.env.example config\test.env -Force` |
 | `results\` | 위 소규모 확인의 결과와 원천자료. git 에는 올라가지 않음 |
-| `dist\altivector-linux-x86_64.tar.gz` | `altivector:dev` 에서 꺼낸 패키지 (4단계에서 사용) |
+| `dist\altivector-linux-x86_64.tar.gz` | `altivector:release` 에서 꺼낸 패키지 (4단계에서 사용) |
 | Docker 이미지 `altivector-test-bench:local` | 벤치 이미지 (약 3.6 GB) |
 | Docker 볼륨 `avtest_avt_dataset` 등 | 내려받은 데이터셋(약 450 MB), DB 데이터, 결과. 지우려면 `.\avtest.cmd clean --all` |
 | 컨테이너 | 모두 종료·삭제함 (`avt-db`, `avt-repl`, `avt-bench`, 수동 설치 확인용 컨테이너) |

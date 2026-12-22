@@ -45,4 +45,8 @@ fi
 export ALTIBASE_HOME="$AVT_INSTANCE_BASE/altibase_home"
 export ALTIBASE_NLS_USE=UTF8
 export PATH="$AVT_VENV/bin:$ALTIBASE_HOME/bin:$HOME/.local/bin:$PATH"
-export LD_LIBRARY_PATH="$ALTIBASE_HOME/lib:$AVT_INSTANCE_BASE/openssl-1.0.2l/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$ALTIBASE_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# (개발용 이미지에서 꺼낸 패키지에만 들어 있는 OpenSSL 1.0.2 라이브러리. SSL 접속을 쓸 때만 필요)
+if [ -d "$AVT_INSTANCE_BASE/openssl-1.0.2l/lib" ]; then
+    export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$AVT_INSTANCE_BASE/openssl-1.0.2l/lib"
+fi

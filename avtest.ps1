@@ -313,9 +313,11 @@ function Cmd-Extract {
     New-Item -ItemType Directory -Force dist | Out-Null
     Say "서버 이미지에서 Altibase 패키지 추출: $($Cfg['ALTIVECTOR_IMAGE'])"
     Dcli rm -f avt-extract *> $null
-    $script = 'set -e; mkdir -p /tmp/pkg/altivector/openssl-1.0.2l; ' +
+    # OpenSSL 1.0.2 라이브러리는 개발용 이미지(altivector:dev)에만 있다. 있을 때만 함께 담는다.
+    $script = 'set -e; mkdir -p /tmp/pkg/altivector; ' +
         'cp -a /altibase/altibase_home /tmp/pkg/altivector/altibase_home; ' +
-        'cp -a /opt/deps/openssl-1.0.2l-install/lib /tmp/pkg/altivector/openssl-1.0.2l/lib; ' +
+        'if [ -d /opt/deps/openssl-1.0.2l-install/lib ]; then mkdir -p /tmp/pkg/altivector/openssl-1.0.2l; ' +
+        'cp -a /opt/deps/openssl-1.0.2l-install/lib /tmp/pkg/altivector/openssl-1.0.2l/lib; fi; ' +
         'cd /tmp/pkg/altivector/altibase_home; rm -rf dbs/* logs/* trc/* arch_logs/* conf/altibase.properties; ' +
         'cd /tmp/pkg; tar czf /tmp/altivector-linux-x86_64.tar.gz altivector; ls -l /tmp/altivector-linux-x86_64.tar.gz'
     Dcli run --name avt-extract --entrypoint bash $Cfg['ALTIVECTOR_IMAGE'] -c $script

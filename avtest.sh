@@ -265,9 +265,13 @@ cmd_extract() {
     dcli rm -f avt-extract >/dev/null 2>&1
     dcli run --name avt-extract --entrypoint bash "$ALTIVECTOR_IMAGE" -c '
         set -e
-        mkdir -p /tmp/pkg/altivector/openssl-1.0.2l
+        mkdir -p /tmp/pkg/altivector
         cp -a /altibase/altibase_home /tmp/pkg/altivector/altibase_home
-        cp -a /opt/deps/openssl-1.0.2l-install/lib /tmp/pkg/altivector/openssl-1.0.2l/lib
+        # OpenSSL 1.0.2 라이브러리는 개발용 이미지(altivector:dev)에만 있다. 있을 때만 함께 담는다.
+        if [ -d /opt/deps/openssl-1.0.2l-install/lib ]; then
+            mkdir -p /tmp/pkg/altivector/openssl-1.0.2l
+            cp -a /opt/deps/openssl-1.0.2l-install/lib /tmp/pkg/altivector/openssl-1.0.2l/lib
+        fi
         cd /tmp/pkg/altivector/altibase_home
         rm -rf dbs/* logs/* trc/* arch_logs/* conf/altibase.properties
         cd /tmp/pkg

@@ -46,7 +46,6 @@ Docker 를 쓰지 않고 Ubuntu 장비에 altivector(Altibase) 와 VectorDBBench
 |---|---|
 | `$HOME/altivector/altibase_home` | Altibase 1번 인스턴스 (클라이언트 장비에서는 ODBC 드라이버 용도) |
 | `$HOME/altivector/altibase_home2` | Altibase 2번 인스턴스 (서버 장비만) |
-| `$HOME/altivector/openssl-1.0.2l/lib` | Altibase 가 쓰는 OpenSSL 1.0.2 라이브러리 |
 | `<저장소>/work/VectorDBBench` | VectorDBBench 소스 |
 | `<저장소>/work/venv` | Python 3.11 가상환경 |
 | `<저장소>/work/dataset` | 내려받은 데이터셋 |
@@ -337,7 +336,7 @@ export ALTIBASE_MEM_MAX_DB_SIZE=20G
 export ALTIBASE_BUFFER_AREA_SIZE=2G
 export ALTIBASE_NLS_USE=UTF8
 export PATH=${ALTIBASE_HOME}/bin:${PATH}
-export LD_LIBRARY_PATH=${ALTIBASE_HOME}/lib:$HOME/altivector/openssl-1.0.2l/lib:${LD_LIBRARY_PATH}
+export LD_LIBRARY_PATH=${ALTIBASE_HOME}/lib:${LD_LIBRARY_PATH}
 export LANG=en_US.UTF-8
 ```
 

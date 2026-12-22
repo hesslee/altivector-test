@@ -37,6 +37,6 @@ else
     mkdir -p "$AVT_INSTANCE_BASE"
     tar xzf "$PKG" -C "$AVT_INSTANCE_BASE" --strip-components=1
 fi
-ls -d "$AVT_INSTANCE_BASE"/altibase_home "$AVT_INSTANCE_BASE"/openssl-1.0.2l/lib
+ls -d "$AVT_INSTANCE_BASE"/altibase_home
 "$AVT_INSTANCE_BASE/altibase_home/bin/altibase" -v 2>&1 | head -n 3 || true
 echo "완료. 다음: (서버 장비) ./manual/03_install_server.sh   /   (클라이언트 장비) ./manual/04_install_vectordbbench.sh"
