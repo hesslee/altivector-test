@@ -54,7 +54,14 @@
 
 ## 4. 빠른 시작 (Docker, 장비 1대)
 
-먼저 [Docker Desktop](https://www.docker.com/products/docker-desktop/)(Windows) 또는 Docker Engine(Ubuntu)과 git 이 설치되어 있어야 합니다.
+먼저 Docker 와 git 이 설치되어 있어야 합니다.
+
+| | Ubuntu 22.04 / 24.04 (x86_64) | Windows 10 22H2 이상 / 11 (x86_64) |
+|---|---|---|
+| 필요 버전 | Docker Engine 24.0 이상, Compose 플러그인 v2.20 이상 | Docker Desktop 4.22 이상 (WSL 2 방식) |
+| 설치 | `sudo apt-get install -y git` 후 저장소의 `./tools/install_docker_ubuntu.sh` | 관리자 PowerShell: `wsl --install --no-distribution`, `winget install -e --id Docker.DockerDesktop`, `winget install -e --id Git.Git` |
+| 점검 | `./avtest.sh doctor` | `.\avtest.cmd doctor` |
+
 자세한 준비 사항과 장비 2대 구성은 [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) 를 보세요.
 
 ### Windows (PowerShell)
@@ -63,6 +70,7 @@
 git clone https://github.com/hesslee/altivector-test.git
 cd altivector-test
 Copy-Item config\test.env.example config\test.env
+.\avtest.cmd doctor
 .\avtest.cmd pull
 .\avtest.cmd build
 .\avtest.cmd test all
@@ -74,6 +82,7 @@ Copy-Item config\test.env.example config\test.env
 git clone https://github.com/hesslee/altivector-test.git
 cd altivector-test
 cp config/test.env.example config/test.env
+./avtest.sh doctor
 ./avtest.sh pull
 ./avtest.sh build
 ./avtest.sh test all
@@ -107,6 +116,7 @@ bench/                                컨테이너 안(또는 수동 설치 장�
   run_streaming.py                      지표 3
   run_repl.py                           지표 4,5
   make_report.py                        종합 결과표 생성
+tools/install_docker_ubuntu.sh        Ubuntu 에 Docker Engine + Compose 플러그인 + git 설치
 manual/                               Docker 없이 Ubuntu 에 직접 설치할 때 쓰는 스크립트
 docs/                                 사용자 가이드
 ```

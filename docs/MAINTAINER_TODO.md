@@ -35,10 +35,14 @@
 | altivector 저장소 마지막 commit `a5895da` | 2026-10-04 16:13:06 (`rp: sender-side VECTOR validation walks the table columns…`) |
 | 그 앞 commit `0d202bc` | 2026-10-04 15:42:48 (`docker: ALTIBASE_REPLICATION_PORT_NO sets REPLICATION_PORT_NO…`) |
 
-이미지 빌드 시각이 마지막 commit 시각보다 **1분 22초 빠릅니다.** 작업 폴더의 내용으로 빌드한 뒤에 commit 했다면 문제가 없지만,
-확실하지 않으면 다시 빌드하세요 (약 10분).
+이미지 빌드 시각이 마지막 commit 시각보다 1분 22초 빠르지만, **이미지는 마지막 commit 의 소스와 같은 내용으로 빌드된 것으로 확인되었습니다.**
 
-- [ ] (다시 빌드하는 경우만) PowerShell:
+- 확인 방법 (2026-12-22): 작업 폴더에 변경이 없는 상태(`git status` 깨끗함, HEAD = `a5895da`)에서 아래 명령으로 다시 빌드했더니,
+  소스를 복사하는 단계(`COPY . /src/`)와 컴파일 단계를 포함한 모든 단계가 `CACHED` 로 나왔습니다.
+  Docker 는 복사할 파일의 내용이 하나라도 다르면 그 단계부터 다시 실행하므로, 기존 이미지가 `a5895da` 와 같은 소스로 만들어졌다는 뜻입니다.
+- 그래서 이미지의 빌드 시각은 그대로 2026-10-04 16:11:44 입니다 (다시 컴파일하지 않았음).
+
+- [x] 다시 빌드해 확인 완료. 소스를 바꾼 뒤에 다시 빌드할 때는 PowerShell:
 
 ```powershell
 cd C:\Users\ALTIBASE\Downloads\altivector

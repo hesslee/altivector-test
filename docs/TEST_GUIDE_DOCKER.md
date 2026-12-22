@@ -68,24 +68,90 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 
 동작 확인만 할 때는 장비 1대(메모리 16 GB 이상)로도 됩니다 → [7장](#7-빠른-동작-확인-소규모-설정).
 
-### 2.2 소프트웨어
+### 2.2 소프트웨어 — 필요한 것과 버전
 
-**컨테이너를 띄울 장비** (서버 장비, 클라이언트 장비)
+| 항목 | Ubuntu | Windows | 어디에 필요한가 |
+|---|---|---|---|
+| 운영체제 | Ubuntu 22.04 LTS 또는 24.04 LTS, x86_64 | Windows 10 22H2(빌드 19045) 이상 또는 Windows 11, 64비트(x86_64) | 모든 장비 |
+| Docker | **Docker Engine 24.0 이상** | **Docker Desktop 4.22 이상** (Docker Engine 24.0 이상 포함), WSL 2 방식 | 컨테이너를 띄울 장비, 명령을 입력할 장비 |
+| Docker Compose | **Compose 플러그인 v2.20 이상** (`docker compose` 명령) | Docker Desktop 에 포함 | 명령을 입력할 장비 |
+| Docker buildx | buildx 플러그인 (`docker-buildx-plugin`) | Docker Desktop 에 포함 | 명령을 입력할 장비 (이미지 빌드) |
+| WSL 2 | 해당 없음 | 필요 (Docker Desktop 이 사용) | Windows 장비 |
+| git | 필요 | 필요 (Git for Windows) | 저장소를 받을 장비 |
+| ssh 클라이언트 | 구성 C 에서만 필요 (`openssh-client`) | 구성 C 에서만 필요 (Windows 에 기본 포함된 OpenSSH) | 명령을 입력할 장비 |
+| 셸 | bash (기본 포함) | Windows PowerShell 5.1 (기본 포함) | 명령을 입력할 장비 |
+| 인터넷 접속 | Docker Hub, GitHub, PyPI, `assets.zilliz.com`(데이터셋) | 같음 | 컨테이너를 띄울 장비 |
 
-- Docker Engine 24 이상 + Docker Compose v2 (`docker compose version` 으로 확인)
-- 인터넷 접속: Docker Hub, GitHub, PyPI, `assets.zilliz.com` (데이터셋)
+- 예전 방식의 `docker-compose`(하이픈이 있는 v1 명령)는 지원하지 않습니다. `docker compose version` 이 동작해야 합니다.
+- 서버 이미지가 `linux/amd64` 전용이므로 ARM 장비(Apple Silicon, ARM 서버)에서는 테스트할 수 없습니다.
+- Python, Altibase, VectorDBBench 는 모두 컨테이너 안에 들어 있으므로 장비에 따로 설치하지 않습니다.
+- 위의 최소 버전은 이 키트가 쓰는 기능을 기준으로 정한 값입니다. 실제 동작은 Docker Engine 29.8 / Compose 5.5 (Windows 11 Docker Desktop),
+  Docker 29.10 / Compose 5.8 (Ubuntu 22.04, 24.04) 에서 확인했습니다. 가능하면 최신 버전을 설치하세요.
+- 공식 측정(서버와 클라이언트 모두 Linux)은 Ubuntu 장비에서 합니다. Windows 는 명령을 입력하는 장비로 쓰거나(구성 C), 소규모 동작 확인용으로 씁니다.
 
-Ubuntu 에 Docker 설치:
+### 2.3 Ubuntu 에 설치하기
+
+저장소를 받으려면 git 이 먼저 있어야 합니다.
 
 ```bash
-curl -fsSL https://get.docker.com | sudo sh
+sudo apt-get update && sudo apt-get install -y git
+```
+
+저장소를 받은 뒤([3장](#3-저장소-받기와-설정-파일-만들기)) 저장소 폴더에서 설치 스크립트를 실행합니다.
+Docker 공식 apt 저장소에서 Docker Engine, Compose 플러그인, buildx 플러그인을 설치하고 현재 사용자를 `docker` 그룹에 넣습니다.
+이미 조건에 맞는 Docker 가 있으면 Docker 설치는 건너뜁니다.
+
+```bash
+./tools/install_docker_ubuntu.sh
+```
+
+실행 후 **로그아웃했다가 다시 로그인**해야 `sudo` 없이 `docker` 를 쓸 수 있습니다.
+
+<details>
+<summary>스크립트를 쓰지 않고 직접 설치하는 명령 (스크립트가 하는 일과 같음)</summary>
+
+```bash
+sudo apt-get update
+```
+
+```bash
+sudo apt-get install -y ca-certificates curl git
+```
+
+```bash
+sudo install -m 0755 -d /etc/apt/keyrings
+```
+
+```bash
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+```
+
+```bash
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+```
+
+```bash
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+```
+
+```bash
+sudo apt-get update
+```
+
+```bash
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
 ```bash
 sudo usermod -aG docker $USER
 ```
 
-위 명령 실행 후 **로그아웃했다가 다시 로그인**해야 `sudo` 없이 `docker` 를 쓸 수 있습니다. 확인:
+Ubuntu 기본 패키지(`docker.io`, `docker-compose` 등)가 이미 깔려 있으면 충돌하므로 먼저 지웁니다:
+`sudo apt-get remove -y docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc`
+
+</details>
+
+설치 확인:
 
 ```bash
 docker run --rm hello-world
@@ -95,14 +161,45 @@ docker run --rm hello-world
 docker compose version
 ```
 
-**명령을 입력할 장비** (위 장비와 같아도 됨)
+### 2.4 Windows 에 설치하기
 
-- git
-- Docker 명령행 도구 (Windows 는 Docker Desktop, Ubuntu 는 위와 같이 설치)
-- 원격 장비의 Docker 를 조작하려면 ssh 클라이언트와 ssh 키 → [4.3절](#43-구성-c--명령은-한-곳에서-컨테이너는-원격-장비-2대에-ssh)
+**관리자 권한 PowerShell** 에서 실행합니다 (시작 버튼 오른쪽 클릭 → "터미널(관리자)").
 
-Windows 에서는 Docker Desktop 을 설치하고 **실행해 둔 상태**에서 PowerShell 을 엽니다.
-Docker Desktop 은 WSL2 가상머신에 메모리를 제한해서 주므로, 큰 테스트를 하려면
+1) WSL 2 설치 — 이미 설치되어 있으면 건너뜁니다. 설치 후 **재부팅**이 필요합니다.
+
+```powershell
+wsl --install --no-distribution
+```
+
+2) Docker Desktop 설치 — 설치 중 Docker 구독 약관에 동의해야 하고, 설치 후 로그아웃 또는 재부팅을 요구할 수 있습니다.
+
+```powershell
+winget install -e --id Docker.DockerDesktop
+```
+
+3) git 설치
+
+```powershell
+winget install -e --id Git.Git
+```
+
+Docker Desktop 이나 git 이 이미 설치되어 있는 장비에서 위 `winget install` 명령을 실행하면 **최신 버전으로 업그레이드**합니다.
+조건(Docker Desktop 4.22 이상)에 맞으면 다시 설치할 필요가 없습니다. 설치된 버전은 `winget list -e --id Docker.DockerDesktop` 로 확인합니다.
+
+`winget` 이 없는 경우에는 https://www.docker.com/products/docker-desktop/ 과 https://git-scm.com/download/win 에서 설치 파일을 받아 설치합니다.
+
+4) 시작 메뉴에서 **Docker Desktop 을 실행**하고(처음 실행 시 약관 동의), 트레이 아이콘이 "Engine running" 이 될 때까지 기다립니다.
+   이후 **새 PowerShell 창**을 열어 확인합니다.
+
+```powershell
+docker run --rm hello-world
+```
+
+```powershell
+docker compose version
+```
+
+Docker Desktop 은 WSL 2 가상머신에 메모리를 제한해서 주므로(기본값: 장비 메모리의 절반), 큰 테스트를 하려면
 `%UserProfile%\.wslconfig` 에 다음과 같이 적고 `wsl --shutdown` 후 Docker Desktop 을 다시 시작합니다.
 
 ```ini
@@ -110,6 +207,77 @@ Docker Desktop 은 WSL2 가상머신에 메모리를 제한해서 주므로, 큰
 memory=48GB
 processors=16
 ```
+
+### 2.5 준비 사항 자동 점검 (`doctor`)
+
+설치가 끝나면 저장소 폴더에서 점검 명령을 실행합니다. `config/test.env` 를 만들기 전에도 실행할 수 있고,
+만든 뒤에 실행하면 설정에 적힌 서버 장비·클라이언트 장비(원격 포함)의 Docker 까지 점검합니다.
+
+```bash
+./avtest.sh doctor
+```
+
+```powershell
+.\avtest.cmd doctor
+```
+
+| 점검 항목 | 조건을 만족하지 못하면 |
+|---|---|
+| docker 명령이 있는지 | 실행 중단, 설치 명령 안내 |
+| Docker Compose 플러그인 v2.20 이상 | `[실패]` |
+| 각 장비의 Docker Engine 24.0 이상, 접속 가능 여부 | `[실패]` |
+| Linux 컨테이너 방식인지, CPU 가 x86_64 인지 | `[실패]` |
+| ssh 클라이언트 (설정에 `ssh://` 주소가 있을 때만) | `[실패]` |
+| docker buildx, git, (Windows) WSL, Windows 빌드 번호 | `[주의]` |
+| Docker 가 쓸 수 있는 메모리 14 GB 미만 | `[주의]` |
+| Docker Hub 에서 이미지를 받아 컨테이너를 실행할 수 있는지 | `[실패]` |
+| 인터넷 접속: `registry-1.docker.io`, `ghcr.io`, `github.com`, `pypi.org`, `files.pythonhosted.org`, `assets.zilliz.com` (443 포트) | 접속되지 않는 주소마다 `[실패]` |
+| Docker 데이터 디스크 여유 공간 20 GB 미만 | `[주의]` |
+| Docker 데이터 디스크 여유 공간 60 GB 미만 (공식 측정 조건 미달) | `[참고]` — 소규모 동작 확인은 가능 |
+| CPU 16 코어 미만, 메모리 60 GB 미만 (공식 측정 조건 미달) | `[참고]` — 소규모 동작 확인은 가능 |
+
+디스크와 인터넷은 컨테이너를 띄울 장비 기준으로 확인해야 하므로, 그 장비의 Docker 에서 작은 점검용 컨테이너(`busybox:stable`, 약 2 MB)를
+한 번 실행해서 확인합니다. 처음 실행할 때 이 이미지를 Docker Hub 에서 내려받습니다. 원격 장비(구성 C)도 같은 방법으로 점검됩니다.
+Windows 의 Docker Desktop 은 가상 디스크 크기가 실제 드라이브보다 크게 보이므로, 실제 Windows 드라이브의 여유 공간도 함께 표시합니다.
+인터넷 접속은 각 주소의 443 포트에 직접 연결되는지를 봅니다. 프록시를 거쳐야만 나갈 수 있는 환경에서는 `[실패]` 로 나올 수 있습니다.
+
+`[실패]` 가 하나라도 있으면 명령이 종료 코드 1 로 끝납니다. 예:
+
+```text
+==> 이 장비 (명령을 입력하는 곳)
+  [정상] 운영체제: Ubuntu 22.04.5 LTS
+  [정상] git: 2.34.1
+  [정상] docker 명령: 29.10.2
+  [정상] Docker Compose 5.8.1 (필요: 2.20 이상)
+  [정상] docker buildx: v0.39.1
+  [정상] 설정 파일: config/test.env (역할 LOCAL_ROLE=all, 네트워크 bridge)
+
+==> 서버 장비 의 Docker 엔진: (이 장비)
+  [정상] Docker Engine 29.10.2 (필요: 24.0 이상)
+  [정상] 컨테이너 종류: Linux
+  [정상] CPU 아키텍처: x86_64
+  [정상] CPU 16 코어
+  [정상] Docker 가 쓸 수 있는 메모리 약 62 GB
+  [정상] Docker Hub 에서 이미지 받기/컨테이너 실행 가능 (busybox:stable)
+  [정상] Docker 데이터 디스크 여유 공간 약 180 GB (필요: 60 GB 이상)
+  [정상] 인터넷 접속: registry-1.docker.io:443 (Docker Hub: 서버 이미지)
+  [정상] 인터넷 접속: ghcr.io:443 (GitHub 컨테이너 저장소: 빌드 도구(uv))
+  [정상] 인터넷 접속: github.com:443 (GitHub: VectorDBBench, Python)
+  [정상] 인터넷 접속: pypi.org:443 (PyPI: Python 패키지)
+  [정상] 인터넷 접속: files.pythonhosted.org:443 (PyPI: Python 패키지)
+  [정상] 인터넷 접속: assets.zilliz.com:443 (데이터셋)
+
+점검 결과: 실패 없음 (주의 0 건) — 테스트를 진행할 수 있습니다.
+```
+
+**스크립트가 자동으로 해 주는 것과 해 주지 않는 것**
+
+| 구분 | 내용 |
+|---|---|
+| 자동 설치 (Ubuntu) | `tools/install_docker_ubuntu.sh` 가 Docker Engine, Compose·buildx 플러그인, git, curl 을 설치 |
+| 자동 설치 (컨테이너 안) | Python 3.11, VectorDBBench, ODBC 등은 `build` 명령이 이미지 안에 설치 |
+| 점검만 함 | `doctor` 가 버전·사양·디스크 여유 공간·인터넷 접속을 확인하고 해결 방법을 안내. 다른 명령들도 실행 전에 docker 명령과 Compose 플러그인이 있는지 확인 |
+| 직접 해야 함 (Windows) | WSL 2, Docker Desktop, git 설치 — 관리자 권한, 약관 동의, 재부팅이 필요해서 자동화하지 않았습니다. 위 2.4절의 명령을 사용합니다 |
 
 ## 3. 저장소 받기와 설정 파일 만들기
 
@@ -259,8 +427,10 @@ type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh ubuntu@192.168.0.11 "mkdir -p ~/
 ssh ubuntu@192.168.0.11 docker version
 ```
 
+원격 장비 2대의 Docker 버전·사양까지 한 번에 점검:
+
 ```bash
-./avtest.sh config
+./avtest.sh doctor
 ```
 
 ### 4.4 네트워크 방식 (`NETWORK_MODE`)
@@ -715,6 +885,7 @@ DB 데이터와 결과 볼륨까지 삭제 (명령을 실행한 장비의 `resul
 
 | 명령 | 설명 |
 |---|---|
+| `doctor` | 사전 점검: Docker/Compose 버전, git, 장비 사양 등 준비 사항 확인 ([2.5절](#25-준비-사항-자동-점검-doctor)) |
 | `config` | 현재 설정과 각 장비의 Docker 상태 확인 |
 | `pull` | altivector 서버 이미지 내려받기 |
 | `build` | 벤치 이미지 빌드 |

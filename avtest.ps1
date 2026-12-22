@@ -3,6 +3,7 @@
 #
 # 사용법: .\avtest.cmd <명령> [인자]        (또는  powershell -ExecutionPolicy Bypass -File .\avtest.ps1 <명령> [인자])
 #
+#   doctor                 사전 점검: Docker/Compose 버전, git, 장비 사양 등 준비 사항 확인
 #   config                 현재 설정과 각 장비의 Docker 상태 확인
 #   pull                   altivector 서버 이미지 내려받기
 #   build                  테스트용(벤치) 이미지 빌드
@@ -33,7 +34,7 @@ function Die([string]$msg) { Write-Host "오류: $msg" -ForegroundColor Red; exi
 function Say([string]$msg) { Write-Host ''; Write-Host "==> $msg" -ForegroundColor Cyan }
 
 function Show-Usage {
-    Get-Content -Encoding UTF8 $MyInvocation.ScriptName | Select-Object -Skip 1 -First 23 |
+    Get-Content -Encoding UTF8 $MyInvocation.ScriptName | Select-Object -Skip 1 -First 24 |
         ForEach-Object { $_ -replace '^# ?', '' }
 }
 
@@ -325,12 +326,152 @@ function Cmd-Extract {
     Write-Host "패키지: $Root\$($out -replace '/', '\')"
 }
 
+# ---------------------------------------------------------------------------
+# 사전 점검 (doctor)
+# ---------------------------------------------------------------------------
+$MinEngine = '24.0'     # Docker Engine 최소 버전
+$MinCompose = '2.20'    # Docker Compose 플러그인 최소 버전
+$ProbeImage = 'busybox:stable'   # 디스크/인터넷 점검에 쓰는 작은 이미지 (약 2 MB)
+$script:DocFail = 0
+$script:DocWarn = 0
+function D-Ok([string]$m)   { Write-Host "  [정상] $m" -ForegroundColor Green }
+function D-Note([string]$m) { Write-Host "  [참고] $m" }
+function D-Warn([string]$m) { Write-Host "  [주의] $m" -ForegroundColor Yellow; $script:DocWarn++ }
+function D-Bad([string]$m)  { Write-Host "  [실패] $m" -ForegroundColor Red; $script:DocFail++ }
+
+# 버전 A 가 B 이상인가 (앞의 "숫자.숫자" 만 비교)
+function Test-VerGe([string]$a, [string]$b) {
+    $ma = [regex]::Match($a, '(\d+)\.(\d+)'); $mb = [regex]::Match($b, '(\d+)\.(\d+)')
+    if (-not $ma.Success -or -not $mb.Success) { return $false }
+    $a1 = [int]$ma.Groups[1].Value; $a2 = [int]$ma.Groups[2].Value
+    $b1 = [int]$mb.Groups[1].Value; $b2 = [int]$mb.Groups[2].Value
+    return ($a1 -gt $b1) -or (($a1 -eq $b1) -and ($a2 -ge $b2))
+}
+
+function Show-Disk([string]$what, [int]$free) {
+    if ($free -ge 60) { D-Ok "$what 약 $free GB (필요: 60 GB 이상)" }
+    elseif ($free -ge 20) { D-Note "$what 약 $free GB — 소규모 동작 확인만 가능합니다 (공식 측정: 60 GB 이상)." }
+    else { D-Warn "$what 약 $free GB — 부족합니다 (소규모 20 GB, 공식 측정 60 GB 이상 필요)." }
+}
+
+# 컨테이너를 띄울 장비의 Docker 엔진 점검
+function Test-Engine([string]$name, [string]$dockerHost) {
+    $where = $dockerHost; if ($where -eq '') { $where = '(이 장비)' }
+    Say "$name 의 Docker 엔진: $where"
+    $v = [string](Invoke-DockerOn $dockerHost @('version', '--format', '{{.Server.Version}}') 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $v.Trim() -eq '') {
+        D-Bad 'Docker 엔진에 접속할 수 없습니다. Docker 가 실행 중인지 확인하세요.'
+        Write-Host '         (Windows) Docker Desktop 을 실행해 두었는지'
+        Write-Host '         (원격) ssh 로 비밀번호 없이 접속되는지: ssh 계정@주소 docker version'
+        return
+    }
+    $v = $v.Trim()
+    if (Test-VerGe $v $MinEngine) { D-Ok "Docker Engine $v (필요: $MinEngine 이상)" }
+    else { D-Bad "Docker Engine $v — $MinEngine 이상이 필요합니다. Docker 를 업그레이드하세요." }
+    $info = [string](Invoke-DockerOn $dockerHost @('info', '--format', '{{.OSType}} {{.Architecture}} {{.NCPU}} {{.MemTotal}}') 2>$null)
+    $f = @($info.Trim() -split '\s+')
+    $os = ''; $arch = ''; $ncpu = 0; $mem = [int64]0
+    if ($f.Count -ge 4) { $os = $f[0]; $arch = $f[1]; [void][int]::TryParse($f[2], [ref]$ncpu); [void][int64]::TryParse($f[3], [ref]$mem) }
+    if ($os -eq 'linux') { D-Ok '컨테이너 종류: Linux' }
+    else { D-Bad "컨테이너 종류: $os — Linux 컨테이너가 필요합니다 (Docker Desktop: 'Switch to Linux containers')." }
+    if ($arch -in @('x86_64', 'amd64')) { D-Ok "CPU 아키텍처: $arch" }
+    else { D-Bad "CPU 아키텍처: $arch — x86_64(amd64) 장비가 필요합니다 (서버 이미지가 linux/amd64 전용)." }
+    $gb = [int][math]::Floor($mem / 1GB)
+    if ($ncpu -ge 16) { D-Ok "CPU $ncpu 코어" } else { D-Note "CPU $ncpu 코어 — 공식 측정 조건은 16 코어입니다." }
+    if ($gb -ge 60) { D-Ok "Docker 가 쓸 수 있는 메모리 약 $gb GB" }
+    elseif ($gb -ge 14) { D-Note "Docker 가 쓸 수 있는 메모리 약 $gb GB — 소규모 동작 확인만 가능합니다 (공식 측정 조건: 64 GB)." }
+    else { D-Warn "Docker 가 쓸 수 있는 메모리 약 $gb GB — 16 GB 이상을 권장합니다 (.wslconfig 로 조정)." }
+    if ($os -ne 'linux') { return }
+
+    # 디스크 여유 공간 / 인터넷 접속: 그 장비의 Docker 에서 작은 컨테이너를 실행해 확인한다.
+    $probe = 'set -- $(df -kP / | tail -1); echo DF $4; for h in registry-1.docker.io ghcr.io github.com pypi.org files.pythonhosted.org assets.zilliz.com; do if nc -w 5 $h 443 </dev/null >/dev/null 2>&1; then echo OK $h; else echo FAIL $h; fi; done'
+    $desktop = [string](Invoke-DockerOn $dockerHost @('info', '--format', '{{.OperatingSystem}}') 2>$null)
+    $out = @(Invoke-DockerOn $dockerHost @('run', '--rm', $ProbeImage, 'sh', '-c', $probe) 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $out.Count -eq 0) {
+        D-Bad "점검용 이미지($ProbeImage)를 실행하지 못했습니다 — 이 장비에서 Docker Hub 에 접속할 수 없는 것으로 보입니다."
+        Write-Host "         직접 확인: docker run --rm $ProbeImage true      (프록시 환경이면 Docker 의 프록시 설정 필요)"
+        return
+    }
+    D-Ok "Docker Hub 에서 이미지 받기/컨테이너 실행 가능 ($ProbeImage)"
+    $what = 'Docker 데이터 디스크 여유 공간'
+    if ($desktop -like '*Docker Desktop*') { $what = 'Docker 데이터 디스크(Docker Desktop 가상 디스크) 여유 공간' }
+    $kb = [int64]0
+    foreach ($line in $out) { if ([string]$line -match '^DF (\d+)') { [void][int64]::TryParse($Matches[1], [ref]$kb) } }
+    Show-Disk $what ([int][math]::Floor($kb / 1MB))
+    # Docker Desktop 은 가상 디스크가 실제 드라이브보다 크게 보이므로 실제 드라이브도 확인한다.
+    if ($dockerHost -eq '' -and $env:LOCALAPPDATA) {
+        $drv = Get-PSDrive -Name ($env:LOCALAPPDATA.Substring(0, 1)) -ErrorAction SilentlyContinue
+        if ($drv) { Show-Disk "Docker Desktop 데이터가 저장되는 Windows 드라이브($($drv.Name):) 여유 공간" ([int][math]::Floor($drv.Free / 1GB)) }
+    }
+    $purpose = @{ 'registry-1.docker.io' = 'Docker Hub: 서버 이미지'; 'ghcr.io' = 'GitHub 컨테이너 저장소: 빌드 도구(uv)';
+                  'github.com' = 'GitHub: VectorDBBench, Python'; 'pypi.org' = 'PyPI: Python 패키지';
+                  'files.pythonhosted.org' = 'PyPI: Python 패키지'; 'assets.zilliz.com' = '데이터셋' }
+    foreach ($line in $out) {
+        $t = ([string]$line).Trim()
+        if ($t -match '^(OK|FAIL) (\S+)') {
+            $h = $Matches[2]
+            if ($Matches[1] -eq 'OK') { D-Ok "인터넷 접속: ${h}:443 ($($purpose[$h]))" }
+            else { D-Bad "인터넷 접속 불가: ${h}:443 ($($purpose[$h])) — 방화벽/프록시/DNS 를 확인하세요." }
+        }
+    }
+}
+
+function Cmd-Doctor {
+    Say '이 장비 (명령을 입력하는 곳)'
+    $osName = [string](Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
+    $osBuild = [Environment]::OSVersion.Version.Build
+    if ($osBuild -ge 19045) { D-Ok "운영체제: $osName (빌드 $osBuild)" }
+    else { D-Warn "운영체제: $osName (빌드 $osBuild) — Docker Desktop 은 Windows 10 22H2(빌드 19045) 이상을 요구합니다." }
+    D-Ok "PowerShell $($PSVersionTable.PSVersion)"
+    if (Get-Command git -ErrorAction SilentlyContinue) { D-Ok "git: $((& git --version) -replace '^git version ', '')" }
+    else { D-Warn 'git 이 없습니다 (저장소를 새로 받거나 갱신할 때 필요).  설치: winget install -e --id Git.Git' }
+    if (Get-Command wsl -ErrorAction SilentlyContinue) { D-Ok 'WSL 명령 있음 (Docker Desktop 의 WSL 2 방식에 필요)' }
+    else { D-Warn 'wsl 명령이 없습니다. Docker Desktop(WSL 2 방식)에 필요합니다.  설치: wsl --install --no-distribution' }
+    $v = [string](& docker version --format '{{.Client.Version}}' 2>$null)
+    if ($v.Trim() -ne '') { D-Ok "docker 명령: $($v.Trim())" } else { D-Bad 'docker 명령이 동작하지 않습니다.' }
+    $v = [string](& docker compose version --short 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $v.Trim() -eq '') { D-Bad "Docker Compose 플러그인이 없습니다 ('docker compose version' 실패). Docker Desktop 을 최신으로 설치하세요." }
+    elseif (Test-VerGe $v $MinCompose) { D-Ok "Docker Compose $($v.Trim()) (필요: $MinCompose 이상)" }
+    else { D-Bad "Docker Compose $($v.Trim()) — $MinCompose 이상이 필요합니다." }
+    $bx = [string](& docker buildx version 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $bx.Trim() -ne '') { D-Ok "docker buildx: $(@($bx.Trim() -split '\s+')[1])" }
+    else { D-Warn 'docker buildx 플러그인이 없습니다 (이미지 빌드에 필요할 수 있음).' }
+    if (($Cfg['SERVER_DOCKER_HOST'] + $Cfg['CLIENT_DOCKER_HOST']) -like '*ssh://*') {
+        if (Get-Command ssh -ErrorAction SilentlyContinue) { D-Ok 'ssh 클라이언트 있음 (원격 장비 조작용)' }
+        else { D-Bad 'ssh 클라이언트가 없습니다.  설치: 설정 > 시스템 > 선택적 기능 > OpenSSH 클라이언트' }
+    }
+    if (Test-Path $Conf) { D-Ok "설정 파일: $Conf (역할 LOCAL_ROLE=$($Cfg['LOCAL_ROLE']), 네트워크 $($Cfg['NETWORK_MODE']))" }
+    else { D-Warn "$Conf 파일이 아직 없습니다. 기본값으로 이 장비만 점검합니다:  Copy-Item config\test.env.example config\test.env" }
+
+    if (Test-HasServer) { Test-Engine '서버 장비' $Cfg['SERVER_DOCKER_HOST'] }
+    if ((Test-HasClient) -and ((-not (Test-SameHost)) -or (-not (Test-HasServer)))) { Test-Engine '클라이언트 장비' $Cfg['CLIENT_DOCKER_HOST'] }
+
+    Write-Host ''
+    if ($script:DocFail -gt 0) {
+        Write-Host "점검 결과: 실패 $($script:DocFail) 건, 주의 $($script:DocWarn) 건 — [실패] 항목을 해결한 뒤 다시 실행하세요." -ForegroundColor Red
+        Write-Host '  Docker Desktop 설치:  winget install -e --id Docker.DockerDesktop'
+        Write-Host '  자세한 내용:          docs\TEST_GUIDE_DOCKER.md 2장'
+        exit 1
+    }
+    Write-Host "점검 결과: 실패 없음 (주의 $($script:DocWarn) 건) — 테스트를 진행할 수 있습니다." -ForegroundColor Green
+}
+
 $cmd = if ($args.Count -gt 0) { $args[0] } else { 'help' }
 $rest = @(); if ($args.Count -gt 1) { $rest = $args[1..($args.Count - 1)] }
 $arg1 = if ($rest.Count -gt 0) { [string]$rest[0] } else { '' }
 
 if ($cmd -in @('help', '-h', '--help')) { Show-Usage; exit 0 }
-if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Die 'docker 명령을 찾을 수 없습니다. Docker Desktop 을 먼저 설치하세요.' }
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Die "docker 명령을 찾을 수 없습니다. Docker Desktop 을 먼저 설치하세요.`n      설치:  winget install -e --id Docker.DockerDesktop      (자세한 내용: docs\TEST_GUIDE_DOCKER.md 2장)"
+}
+if ($cmd -eq 'doctor') {
+    if (Test-Path $Conf) { Read-Config }
+    else { $Cfg['SERVER_DOCKER_HOST'] = ''; $Cfg['CLIENT_DOCKER_HOST'] = ''; $Cfg['NETWORK_MODE'] = 'bridge'; $Cfg['LOCAL_ROLE'] = 'all' }
+    Cmd-Doctor
+    exit 0
+}
+& docker compose version *> $null
+if ($LASTEXITCODE -ne 0) { Die "Docker Compose 플러그인이 없습니다 ('docker compose version' 실패).`n      준비 사항 점검:  .\avtest.cmd doctor" }
 Read-Config
 switch ($cmd) {
     'config'          { Cmd-Config }

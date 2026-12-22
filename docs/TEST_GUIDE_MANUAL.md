@@ -56,6 +56,9 @@ Docker 를 쓰지 않고 Ubuntu 장비에 altivector(Altibase) 와 VectorDBBench
 
 - Ubuntu 22.04 LTS (x86_64). Ubuntu 24.04 에서도 동작합니다.
 - `sudo` 권한 (운영체제 패키지 설치 때 한 번만 필요)
+- 미리 설치되어 있어야 하는 것은 저장소를 받기 위한 git 뿐입니다: `sudo apt-get update && sudo apt-get install -y git`
+  나머지(curl, unixodbc, Python 3.11, VectorDBBench 등)는 `manual/01_prereq.sh` ~ `04_install_vectordbbench.sh` 가 설치합니다.
+  `01_prereq.sh` 는 시작할 때 Linux / x86_64 / apt / sudo 여부를 확인하고, 맞지 않으면 중단합니다.
 - 인터넷 접속: GitHub, PyPI, `astral.sh`(Python 설치 도구 uv), `assets.zilliz.com`(데이터셋)
 - 공식 측정 조건: 16 core / 64 GB / SSD, 서버와 클라이언트 동일 사양
 - 서버 장비 방화벽에서 TCP 21121 을 클라이언트 장비에 열어 둘 것

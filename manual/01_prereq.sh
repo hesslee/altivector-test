@@ -1,6 +1,15 @@
 #!/bin/bash
 # [수동 설치 1단계] 운영체제 패키지 설치 (sudo 필요). 서버 장비와 클라이언트 장비 모두에서 실행.
 set -euo pipefail
+# 지원 환경 확인: Ubuntu(apt) x86_64
+[ "$(uname -s)" = "Linux" ] || { echo "오류: Linux(Ubuntu) 에서만 실행할 수 있습니다." >&2; exit 1; }
+[ "$(uname -m)" = "x86_64" ] || { echo "오류: x86_64 장비가 필요합니다 (현재: $(uname -m)). Altibase 패키지가 x86_64 전용입니다." >&2; exit 1; }
+command -v apt-get >/dev/null 2>&1 || { echo "오류: apt-get 이 없습니다. Ubuntu 22.04 / 24.04 에서 실행하세요." >&2; exit 1; }
+command -v sudo >/dev/null 2>&1 || { echo "오류: sudo 가 필요합니다." >&2; exit 1; }
+case "$(. /etc/os-release 2>/dev/null; echo "${ID:-}-${VERSION_ID:-}")" in
+    ubuntu-22.04|ubuntu-24.04) ;;
+    *) echo "주의: 확인된 환경은 Ubuntu 22.04 / 24.04 입니다 (현재: $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-알 수 없음}")). 계속 진행합니다." ;;
+esac
 echo "==> 필요한 패키지 설치 (sudo 비밀번호를 물을 수 있습니다)"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends ca-certificates curl git tar gzip unixodbc procps

@@ -4,6 +4,7 @@
 #
 # 사용법: ./avtest.sh <명령> [인자]
 #
+#   doctor                 사전 점검: Docker/Compose 버전, git, 장비 사양 등 준비 사항 확인
 #   config                 현재 설정과 각 장비의 Docker 상태 확인
 #   pull                   altivector 서버 이미지 내려받기
 #   build                  테스트용(벤치) 이미지 빌드
@@ -277,14 +278,163 @@ cmd_extract() {
     echo "패키지: $ROOT/$out"
 }
 
-usage() { sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+# ---------------------------------------------------------------------------
+# 사전 점검 (doctor)
+# ---------------------------------------------------------------------------
+MIN_ENGINE="24.0"     # Docker Engine 최소 버전
+MIN_COMPOSE="2.20"    # Docker Compose 플러그인 최소 버전
+PROBE_IMAGE="busybox:stable"   # 디스크/인터넷 점검에 쓰는 작은 이미지 (약 2 MB)
+DOC_FAIL=0; DOC_WARN=0
+d_ok()   { echo "  [정상] $*"; }
+d_note() { echo "  [참고] $*"; }
+d_warn() { echo "  [주의] $*"; DOC_WARN=$((DOC_WARN + 1)); }
+d_bad()  { echo "  [실패] $*"; DOC_FAIL=$((DOC_FAIL + 1)); }
+
+# ver_ge A B : 버전 A 가 B 이상인가 (앞의 "숫자.숫자" 만 비교)
+ver_ge() {
+    local a b
+    a="$(printf '%s' "$1" | sed -n 's/^[^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')"
+    b="$(printf '%s' "$2" | sed -n 's/^[^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')"
+    [ -n "$a" ] && [ -n "$b" ] || return 1
+    # shellcheck disable=SC2086
+    set -- $a $b
+    [ "$1" -gt "$3" ] || { [ "$1" -eq "$3" ] && [ "$2" -ge "$4" ]; }
+}
+
+# doctor_engine <이름> <dsrv|dcli> <주소> : 컨테이너를 띄울 장비의 Docker 엔진 점검
+doctor_engine() {
+    local name="$1" d="$2" where="${3:-(이 장비)}" v os arch ncpu mem gb
+    say "$name 의 Docker 엔진: $where"
+    v="$($d version --format '{{.Server.Version}}' 2>/dev/null)"
+    if [ -z "$v" ]; then
+        d_bad "Docker 엔진에 접속할 수 없습니다. Docker 가 실행 중인지 확인하세요."
+        echo "         (Ubuntu) sudo systemctl start docker / docker 그룹에 속해 있는지: id -nG"
+        echo "         (Windows) Docker Desktop 을 실행해 두었는지"
+        echo "         (원격) ssh 로 비밀번호 없이 접속되는지: ssh 계정@주소 docker version"
+        return
+    fi
+    if ver_ge "$v" "$MIN_ENGINE"; then d_ok "Docker Engine $v (필요: $MIN_ENGINE 이상)"
+    else d_bad "Docker Engine $v — $MIN_ENGINE 이상이 필요합니다. Docker 를 업그레이드하세요."; fi
+    read -r os arch ncpu mem <<<"$($d info --format '{{.OSType}} {{.Architecture}} {{.NCPU}} {{.MemTotal}}' 2>/dev/null)"
+    if [ "$os" = "linux" ]; then d_ok "컨테이너 종류: Linux"
+    else d_bad "컨테이너 종류: ${os:-알 수 없음} — Linux 컨테이너가 필요합니다 (Docker Desktop: 'Switch to Linux containers')."; fi
+    case "$arch" in
+        x86_64|amd64) d_ok "CPU 아키텍처: $arch" ;;
+        *) d_bad "CPU 아키텍처: ${arch:-알 수 없음} — x86_64(amd64) 장비가 필요합니다 (서버 이미지가 linux/amd64 전용)." ;;
+    esac
+    case "$ncpu" in ''|*[!0-9]*) ncpu=0 ;; esac
+    case "$mem" in ''|*[!0-9]*) mem=0 ;; esac
+    gb=$((mem / 1073741824))
+    if [ "$ncpu" -ge 16 ]; then d_ok "CPU $ncpu 코어"
+    else d_note "CPU $ncpu 코어 — 공식 측정 조건은 16 코어입니다."; fi
+    if [ "$gb" -ge 60 ]; then d_ok "Docker 가 쓸 수 있는 메모리 약 ${gb} GB"
+    elif [ "$gb" -ge 14 ]; then d_note "Docker 가 쓸 수 있는 메모리 약 ${gb} GB — 소규모 동작 확인만 가능합니다 (공식 측정 조건: 64 GB)."
+    else d_warn "Docker 가 쓸 수 있는 메모리 약 ${gb} GB — 16 GB 이상을 권장합니다 (Windows 는 .wslconfig 로 조정)."; fi
+    [ "$os" = "linux" ] || return 0
+
+    # 디스크 여유 공간 / 인터넷 접속: 그 장비의 Docker 에서 작은 컨테이너를 실행해 확인한다.
+    local out line free desktop host purpose
+    desktop="$($d info --format '{{.OperatingSystem}}' 2>/dev/null)"
+    out="$($d run --rm "$PROBE_IMAGE" sh -c 'set -- $(df -kP / | tail -1); echo DF $4; for h in registry-1.docker.io ghcr.io github.com pypi.org files.pythonhosted.org assets.zilliz.com; do if nc -w 5 $h 443 </dev/null >/dev/null 2>&1; then echo OK $h; else echo FAIL $h; fi; done' 2>/dev/null)"
+    if [ -z "$out" ]; then
+        d_bad "점검용 이미지($PROBE_IMAGE)를 실행하지 못했습니다 — 이 장비에서 Docker Hub 에 접속할 수 없는 것으로 보입니다."
+        echo "         직접 확인: docker run --rm $PROBE_IMAGE true      (프록시 환경이면 Docker 의 프록시 설정 필요)"
+        return
+    fi
+    d_ok "Docker Hub 에서 이미지 받기/컨테이너 실행 가능 ($PROBE_IMAGE)"
+    free="$(printf '%s\n' "$out" | sed -n 's/^DF \([0-9][0-9]*\).*/\1/p' | head -1)"
+    case "$free" in ''|*[!0-9]*) free=0 ;; esac
+    free=$((free / 1048576))
+    local what="Docker 데이터 디스크 여유 공간"
+    case "$desktop" in *"Docker Desktop"*) what="Docker 데이터 디스크(Docker Desktop 가상 디스크) 여유 공간" ;; esac
+    if [ "$free" -ge 60 ]; then d_ok "$what 약 ${free} GB (필요: 60 GB 이상)"
+    elif [ "$free" -ge 20 ]; then d_note "$what 약 ${free} GB — 소규모 동작 확인만 가능합니다 (공식 측정: 60 GB 이상)."
+    else d_warn "$what 약 ${free} GB — 부족합니다 (소규모 20 GB, 공식 측정 60 GB 이상 필요)."; fi
+    # Docker Desktop(Windows)은 가상 디스크가 실제 드라이브보다 크게 보이므로 실제 드라이브도 확인한다.
+    if [ -z "$3" ] && [ -n "${LOCALAPPDATA:-}" ]; then
+        case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+            free="$(df -kP "$LOCALAPPDATA" 2>/dev/null | tail -1 | awk '{print $4}')"
+            case "$free" in ''|*[!0-9]*) free=0 ;; esac
+            free=$((free / 1048576))
+            what="Docker Desktop 데이터가 저장되는 Windows 드라이브 여유 공간"
+            if [ "$free" -ge 60 ]; then d_ok "$what 약 ${free} GB (필요: 60 GB 이상)"
+            elif [ "$free" -ge 20 ]; then d_note "$what 약 ${free} GB — 소규모 동작 확인만 가능합니다 (공식 측정: 60 GB 이상)."
+            else d_warn "$what 약 ${free} GB — 부족합니다 (소규모 20 GB, 공식 측정 60 GB 이상 필요)."; fi ;;
+        esac
+    fi
+    while read -r line; do
+        host="${line#* }"
+        case "$host" in
+            registry-1.docker.io) purpose="Docker Hub: 서버 이미지" ;;
+            ghcr.io)              purpose="GitHub 컨테이너 저장소: 빌드 도구(uv)" ;;
+            github.com)           purpose="GitHub: VectorDBBench, Python" ;;
+            pypi.org|files.pythonhosted.org) purpose="PyPI: Python 패키지" ;;
+            assets.zilliz.com)    purpose="데이터셋" ;;
+            *) purpose="" ;;
+        esac
+        case "$line" in
+            "OK "*)   d_ok "인터넷 접속: $host:443 ($purpose)" ;;
+            "FAIL "*) d_bad "인터넷 접속 불가: $host:443 ($purpose) — 방화벽/프록시/DNS 를 확인하세요." ;;
+        esac
+    done <<<"$out"
+}
+
+cmd_doctor() {
+    local v need_ssh=0
+    say "이 장비 (명령을 입력하는 곳)"
+    case "$(uname -s)" in
+        Linux)
+            if [ -r /etc/os-release ]; then d_ok "운영체제: $(. /etc/os-release; echo "${PRETTY_NAME:-Linux}")"; else d_ok "운영체제: Linux"; fi ;;
+        *) d_ok "운영체제: $(uname -s)" ;;
+    esac
+    if command -v git >/dev/null 2>&1; then d_ok "git: $(git --version | sed 's/^git version //')"
+    else d_warn "git 이 없습니다 (저장소를 새로 받거나 갱신할 때 필요)."; fi
+    v="$(docker version --format '{{.Client.Version}}' 2>/dev/null)"
+    if [ -n "$v" ]; then d_ok "docker 명령: $v"; else d_bad "docker 명령이 동작하지 않습니다."; fi
+    v="$(docker compose version --short 2>/dev/null)"
+    if [ -z "$v" ]; then
+        d_bad "Docker Compose 플러그인이 없습니다 ('docker compose version' 실패). docker-compose-plugin 을 설치하세요."
+    elif ver_ge "$v" "$MIN_COMPOSE"; then d_ok "Docker Compose $v (필요: $MIN_COMPOSE 이상)"
+    else d_bad "Docker Compose $v — $MIN_COMPOSE 이상이 필요합니다."; fi
+    if docker buildx version >/dev/null 2>&1; then d_ok "docker buildx: $(docker buildx version | awk '{print $2}')"
+    else d_warn "docker buildx 플러그인이 없습니다 (이미지 빌드에 필요할 수 있음). docker-buildx-plugin 을 설치하세요."; fi
+    case "$SERVER_DOCKER_HOST$CLIENT_DOCKER_HOST" in *ssh://*) need_ssh=1 ;; esac
+    if [ "$need_ssh" = 1 ]; then
+        if command -v ssh >/dev/null 2>&1; then d_ok "ssh 클라이언트 있음 (원격 장비 조작용)"
+        else d_bad "ssh 클라이언트가 없습니다 (SERVER_DOCKER_HOST / CLIENT_DOCKER_HOST 가 ssh:// 인 경우 필요)."; fi
+    fi
+    if [ -f "$CONF" ]; then d_ok "설정 파일: $CONF (역할 LOCAL_ROLE=$LOCAL_ROLE, 네트워크 $NETWORK_MODE)"
+    else d_warn "$CONF 파일이 아직 없습니다. 기본값으로 이 장비만 점검합니다:  cp config/test.env.example config/test.env"; fi
+
+    if has_server; then doctor_engine "서버 장비" dsrv "$SERVER_DOCKER_HOST"; fi
+    if has_client && { ! same_host || ! has_server; }; then doctor_engine "클라이언트 장비" dcli "$CLIENT_DOCKER_HOST"; fi
+
+    echo
+    if [ "$DOC_FAIL" -gt 0 ]; then
+        echo "점검 결과: 실패 $DOC_FAIL 건, 주의 $DOC_WARN 건 — [실패] 항목을 해결한 뒤 다시 실행하세요."
+        echo "  Ubuntu 에 Docker 설치:  ./tools/install_docker_ubuntu.sh"
+        echo "  자세한 내용:            docs/TEST_GUIDE_DOCKER.md 2장"
+        return 1
+    fi
+    echo "점검 결과: 실패 없음 (주의 $DOC_WARN 건) — 테스트를 진행할 수 있습니다."
+}
+
+usage() { sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 cmd="${1:-help}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
     help|-h|--help) usage; exit 0 ;;
 esac
-command -v docker >/dev/null 2>&1 || die "docker 명령을 찾을 수 없습니다. Docker 를 먼저 설치하세요."
+command -v docker >/dev/null 2>&1 || die "docker 명령을 찾을 수 없습니다. Docker 를 먼저 설치하세요.
+      Ubuntu:  ./tools/install_docker_ubuntu.sh      (자세한 내용: docs/TEST_GUIDE_DOCKER.md 2장)"
+if [ "$cmd" = "doctor" ]; then
+    if [ -f "$CONF" ]; then load_config
+    else SERVER_DOCKER_HOST=""; CLIENT_DOCKER_HOST=""; NETWORK_MODE="bridge"; LOCAL_ROLE="all"; fi
+    cmd_doctor; exit $?
+fi
+docker compose version >/dev/null 2>&1 || die "Docker Compose 플러그인이 없습니다 ('docker compose version' 실패).
+      준비 사항 점검:  ./avtest.sh doctor"
 load_config
 case "$cmd" in
     config)          cmd_config ;;
