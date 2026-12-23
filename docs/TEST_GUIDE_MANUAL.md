@@ -40,6 +40,25 @@ Docker 를 쓰지 않고 Ubuntu 장비에 altivector(Altibase) 와 VectorDBBench
 - 장비가 1대뿐이면 서버 장비 설치(3장)만 하고 모든 테스트를 그 장비에서 실행하면 됩니다
   (`ALTIBASE_HOST` 를 기본값 그대로 두면 `127.0.0.1` 로 접속).
 
+### 이중화 노드를 서버 2대에 나누는 구성
+
+위 그림은 서버 1대에 인스턴스 2개를 두는 구성입니다. 지표 4, 5 를 **서버 2대(마스터 서버, 대기 서버)** 로 측정하려면
+두 서버 모두의 `config/test.env` 에 두 서버의 IP 를 적습니다. 가장 정식에 가까운 방식입니다.
+
+```
+REPL_MASTER_ADDR=192.168.0.11
+REPL_STANDBY_ADDR=192.168.0.13
+```
+
+| 장비 | 설치하는 것 | 실행하는 것 |
+|---|---|---|
+| 마스터 서버 (위의 "서버" 장비) | 3장의 1~4단계. 인스턴스는 1개만 만들어집니다 | `repl-lag`, `repl-sync` |
+| 대기 서버 | 3장의 1~3단계 (`04_install_vectordbbench.sh` 는 필요 없음) | 없음 (Altibase 만 떠 있으면 됨) |
+
+- 두 서버 모두 Altibase 는 포트 21121, 복제 포트 31121 을 씁니다.
+- 방화벽: 마스터 → 대기 `21121`, `31121` / 대기 → 마스터 `31121` 이 열려 있어야 합니다.
+- 테스트는 마스터 서버에서 실행합니다. 대기 서버에는 네트워크로 접속합니다.
+
 설치 위치 (바꾸려면 스크립트 실행 전에 `export AVT_INSTANCE_BASE=/원하는/경로`):
 
 | 경로 | 내용 |
@@ -116,7 +135,7 @@ Altibase 패키지 받기 + 압축 풀기:
 ./manual/02_get_package.sh
 ```
 
-인스턴스 2개 생성 + 기동 (각각 `server create UTF8 UTF8` 후 `server start`):
+인스턴스 생성 + 기동 (각각 `server create UTF8 UTF8` 후 `server start`). 서버 1대 구성이면 2개, 서버 2대 구성이면 이 장비에 1개를 만듭니다:
 
 ```bash
 ./manual/03_install_server.sh
@@ -128,6 +147,8 @@ Altibase 패키지 받기 + 압축 풀기:
 [instance 1] 실행 중 (port 21121)
 [instance 2] 실행 중 (port 21122)
 ```
+
+(서버 2대 구성에서는 `[instance 1]` 줄만 나옵니다. 대기 서버에서도 여기까지 똑같이 실행합니다.)
 
 VectorDBBench 설치 (이중화 테스트 프로그램 실행용):
 

@@ -1,5 +1,6 @@
 # NETWORK_MODE=host 일 때 compose.yaml 에 덧붙이는 설정 (Linux 전용)
-#   repl 컨테이너는 내부에서 21121/21122 포트를 쓰므로 db 와 겹치지 않게 bridge 로 둔다.
+#   이중화 컨테이너(repl1, repl2)는 서버가 1대일 때 compose 네트워크(bridge)로 서로 연결된다.
+#   서버가 2대일 때는 repl-two-host.yaml 이 덧붙어 host 네트워크를 쓴다.
 services:
   db:
     network_mode: host

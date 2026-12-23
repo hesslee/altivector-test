@@ -8,7 +8,7 @@
 #   config                 현재 설정과 각 장비의 Docker 상태 확인
 #   pull                   altivector 서버 이미지 내려받기
 #   build                  테스트용(벤치) 이미지 빌드
-#   up                     컨테이너 기동 (db, repl -> 서버 장비 / bench -> 클라이언트 장비)
+#   up                     컨테이너 기동 (db, repl1 -> 서버 장비 / repl2 -> 서버 또는 대기 서버 장비 / bench -> 클라이언트 장비)
 #   test all               전체 테스트 + 종합 결과표
 #   test search            지표 1,2  검색 응답 속도 / Recall@10
 #   test streaming         지표 3    스트리밍 검색 처리량
@@ -17,8 +17,8 @@
 #   report                 종합 결과표 생성 + 결과를 ./results 로 복사
 #   collect                결과(원천자료 포함)를 ./results 로 복사
 #   status                 컨테이너 상태
-#   logs <db|repl|bench>   컨테이너 로그
-#   shell <db|repl|bench>  컨테이너 안으로 들어가기
+#   logs <db|repl1|repl2|bench>   컨테이너 로그 (repl1: 이중화 마스터 노드, repl2: 대기 노드)
+#   shell <db|repl1|repl2|bench>  컨테이너 안으로 들어가기
 #   sql <db|repl1|repl2>   isql 접속 (db: 벤치마크 DB, repl1: 마스터, repl2: 대기)
 #   down                   컨테이너 종료 (데이터/결과 유지)
 #   clean [--all]          컨테이너 + DB 데이터 + 결과 볼륨 삭제 (--all: 내려받은 데이터셋도 삭제)
@@ -45,22 +45,39 @@ load_config() {
     done < "$CONF"
     : "${SERVER_DOCKER_HOST:=}" "${CLIENT_DOCKER_HOST:=}" "${NETWORK_MODE:=bridge}"
     : "${ALTIVECTOR_IMAGE:=hesslee/altivector:latest}" "${ALTIBASE_PORT:=21121}" "${LOCAL_ROLE:=all}"
-    case "$LOCAL_ROLE" in all|server|client) ;; *) die "LOCAL_ROLE 은 all, server, client 중 하나여야 합니다 (현재: $LOCAL_ROLE)" ;; esac
+    : "${STANDBY_DOCKER_HOST:=}" "${REPL_MASTER_ADDR:=}" "${REPL_STANDBY_ADDR:=}"
+    : "${REPL_MASTER_PORT:=21131}" "${REPL_MASTER_REPL_PORT:=31131}" "${REPL_STANDBY_PORT:=21132}" "${REPL_STANDBY_REPL_PORT:=31132}"
+    case "$LOCAL_ROLE" in all|server|standby|client) ;; *) die "LOCAL_ROLE 은 all, server, standby, client 중 하나여야 합니다 (현재: $LOCAL_ROLE)" ;; esac
     case "$NETWORK_MODE" in bridge|host) ;; *) die "NETWORK_MODE 는 bridge 또는 host 여야 합니다 (현재: $NETWORK_MODE)" ;; esac
     FILES=(--env-file "$CONF" -f docker/compose.yaml -f "docker/net-$NETWORK_MODE.yaml")
+    # 이중화 노드를 서버 2대에 나눠 띄우는가 (REPL_STANDBY_ADDR 가 있으면 2대)
+    if two_servers; then
+        [ -n "$REPL_MASTER_ADDR" ] || die "REPL_STANDBY_ADDR 를 설정했으면 REPL_MASTER_ADDR (마스터 서버의 IP)도 설정해야 합니다."
+        FILES+=(-f "docker/repl-two-$NETWORK_MODE.yaml")
+    else
+        [ "$LOCAL_ROLE" != "standby" ] || die "LOCAL_ROLE=standby 는 이중화 노드를 서버 2대에 나눌 때만 씁니다. REPL_MASTER_ADDR, REPL_STANDBY_ADDR 를 설정하세요."
+        STANDBY_DOCKER_HOST="$SERVER_DOCKER_HOST"
+    fi
 }
+two_servers() { [ -n "${REPL_STANDBY_ADDR:-}" ]; }
 
 # 서버 장비 / 클라이언트 장비의 Docker 를 대상으로 docker 실행
 dsrv() { if [ -n "$SERVER_DOCKER_HOST" ]; then DOCKER_HOST="$SERVER_DOCKER_HOST" docker "$@"; else docker "$@"; fi; }
 dcli() { if [ -n "$CLIENT_DOCKER_HOST" ]; then DOCKER_HOST="$CLIENT_DOCKER_HOST" docker "$@"; else docker "$@"; fi; }
+# 대기 서버 장비(이중화 대기 노드 avt-repl2 를 띄우는 곳). 서버가 1대면 서버 장비와 같다.
+dstb() { if [ -n "$STANDBY_DOCKER_HOST" ]; then DOCKER_HOST="$STANDBY_DOCKER_HOST" docker "$@"; else docker "$@"; fi; }
 csrv() { dsrv compose "${FILES[@]}" "$@"; }
 ccli() { dcli compose "${FILES[@]}" "$@"; }
+cstb() { dstb compose "${FILES[@]}" "$@"; }
 same_host() { [ "$SERVER_DOCKER_HOST" = "$CLIENT_DOCKER_HOST" ]; }
-# LOCAL_ROLE: 이 장비에서 서버 쪽/클라이언트 쪽 컨테이너를 다루는가
-has_server() { [ "$LOCAL_ROLE" != "client" ]; }
-has_client() { [ "$LOCAL_ROLE" != "server" ]; }
-need_server() { has_server || die "LOCAL_ROLE=client 입니다. 이 작업($1)은 서버 장비에서 실행하세요."; }
-need_client() { has_client || die "LOCAL_ROLE=server 입니다. 이 작업($1)은 클라이언트 장비에서 실행하세요."; }
+# LOCAL_ROLE: 이 장비에서 서버 쪽/대기 서버 쪽/클라이언트 쪽 컨테이너를 다루는가
+has_server() { [ "$LOCAL_ROLE" = "all" ] || [ "$LOCAL_ROLE" = "server" ]; }
+has_client() { [ "$LOCAL_ROLE" = "all" ] || [ "$LOCAL_ROLE" = "client" ]; }
+has_standby() { if two_servers; then [ "$LOCAL_ROLE" = "all" ] || [ "$LOCAL_ROLE" = "standby" ]; else has_server; fi; }
+# 대기 노드가 서버 장비와 다른 Docker 에 있는가
+standby_elsewhere() { two_servers && { ! has_server || [ "$STANDBY_DOCKER_HOST" != "$SERVER_DOCKER_HOST" ]; }; }
+need_server() { has_server || die "LOCAL_ROLE=$LOCAL_ROLE 입니다. 이 작업($1)은 서버 장비에서 실행하세요."; }
+need_client() { has_client || die "LOCAL_ROLE=$LOCAL_ROLE 입니다. 이 작업($1)은 클라이언트 장비에서 실행하세요."; }
 exists_srv() { dsrv container inspect "$1" >/dev/null 2>&1; }
 exists_cli() { dcli container inspect "$1" >/dev/null 2>&1; }
 
@@ -68,6 +85,12 @@ cmd_config() {
     say "설정 ($CONF)"
     echo "  서버 장비 Docker       : ${SERVER_DOCKER_HOST:-(이 장비)}"
     echo "  클라이언트 장비 Docker : ${CLIENT_DOCKER_HOST:-(이 장비)}"
+    if two_servers; then
+        echo "  이중화 노드 배치       : 서버 2대 (마스터 $REPL_MASTER_ADDR:$REPL_MASTER_PORT, 대기 $REPL_STANDBY_ADDR:$REPL_STANDBY_PORT)"
+        echo "  대기 서버 장비 Docker  : ${STANDBY_DOCKER_HOST:-(이 장비)}"
+    else
+        echo "  이중화 노드 배치       : 서버 1대 (서버 장비에 컨테이너 2개: avt-repl1, avt-repl2)"
+    fi
     echo "  DB 접속 주소           : ${ALTIBASE_HOST:-}:${ALTIBASE_PORT}"
     echo "  네트워크 방식          : $NETWORK_MODE"
     echo "  서버 이미지            : $ALTIVECTOR_IMAGE"
@@ -78,6 +101,11 @@ cmd_config() {
         say "서버 장비 Docker 확인"
         dsrv version --format '  Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})' || die "서버 장비의 Docker 에 접속할 수 없습니다"
         dsrv info --format '  CPU {{.NCPU}} 코어, 메모리 {{.MemTotal}} bytes'
+    fi
+    if has_standby && standby_elsewhere; then
+        say "대기 서버 장비 Docker 확인"
+        dstb version --format '  Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})' || die "대기 서버 장비의 Docker 에 접속할 수 없습니다"
+        dstb info --format '  CPU {{.NCPU}} 코어, 메모리 {{.MemTotal}} bytes'
     fi
     if has_client; then
         say "클라이언트 장비 Docker 확인"
@@ -91,6 +119,10 @@ cmd_pull() {
         say "서버 이미지 내려받기 (서버 장비): $ALTIVECTOR_IMAGE"
         dsrv pull "$ALTIVECTOR_IMAGE" || die "이미지를 내려받지 못했습니다"
     fi
+    if has_standby && standby_elsewhere; then
+        say "서버 이미지 내려받기 (대기 서버 장비): $ALTIVECTOR_IMAGE"
+        dstb pull "$ALTIVECTOR_IMAGE" || die "이미지를 내려받지 못했습니다"
+    fi
     if has_client && { ! same_host || ! has_server; }; then
         say "서버 이미지 내려받기 (클라이언트 장비): $ALTIVECTOR_IMAGE"
         dcli pull "$ALTIVECTOR_IMAGE" || die "이미지를 내려받지 못했습니다"
@@ -100,7 +132,11 @@ cmd_pull() {
 cmd_build() {
     if has_server; then
         say "벤치 이미지 빌드 (서버 장비)"
-        csrv build repl || die "빌드 실패"
+        csrv build repl1 || die "빌드 실패"
+    fi
+    if has_standby && standby_elsewhere; then
+        say "벤치 이미지 빌드 (대기 서버 장비)"
+        cstb build repl2 || die "빌드 실패"
     fi
     if has_client && { ! same_host || ! has_server; }; then
         say "벤치 이미지 빌드 (클라이언트 장비)"
@@ -116,10 +152,20 @@ up_db() {
     say "DB 컨테이너 기동 (서버 장비, 준비될 때까지 대기)"
     csrv up -d --wait db || die "avt-db 기동 실패  (./avtest.sh logs db 로 확인)"
 }
+up_standby() {
+    if ! has_standby; then
+        echo "(LOCAL_ROLE=$LOCAL_ROLE: 대기 노드 컨테이너(avt-repl2)는 대기 서버 장비에서 이미 기동되어 있어야 합니다)"
+        return 0
+    fi
+    if standby_elsewhere; then say "이중화 대기 노드 기동 (대기 서버 장비, 준비될 때까지 대기)"
+    else say "이중화 대기 노드 기동 (서버 장비, 준비될 때까지 대기)"; fi
+    cstb up -d --wait repl2 || die "avt-repl2 기동 실패  (./avtest.sh logs repl2 로 확인)"
+}
 up_repl() {
     need_server "이중화 테스트"
-    say "이중화 컨테이너 기동 (서버 장비, 인스턴스 2개 준비될 때까지 대기)"
-    csrv up -d --wait repl || die "avt-repl 기동 실패  (./avtest.sh logs repl 로 확인)"
+    up_standby
+    say "이중화 마스터 노드 기동 (서버 장비, 준비될 때까지 대기)"
+    csrv up -d --wait repl1 || die "avt-repl1 기동 실패  (./avtest.sh logs repl1 로 확인)"
 }
 up_bench() {
     need_client "검색/스트리밍 테스트, 결과표 생성"
@@ -128,7 +174,7 @@ up_bench() {
 }
 
 cmd_up() {
-    if has_server; then up_db; up_repl; fi
+    if has_server; then up_db; up_repl; elif has_standby; then up_standby; fi
     if has_client; then up_bench; fi
     cmd_status
 }
@@ -143,7 +189,7 @@ run_test() {
             ;;
         repl-lag|repl-sync)
             up_repl
-            dsrv exec avt-repl avt run "$1"
+            dsrv exec avt-repl1 avt run "$1"
             ;;
         *) die "알 수 없는 테스트: $1  (all|search|streaming|repl-sync|repl-lag)" ;;
     esac
@@ -174,9 +220,9 @@ cmd_test() {
 # 서버 장비의 결과 -> 이 장비의 ./results
 pull_server_results() {
     has_server || return 0
-    exists_srv avt-repl || return 0
+    exists_srv avt-repl1 || return 0
     mkdir -p results
-    dsrv cp avt-repl:/results/. results/ >/dev/null 2>&1 || true
+    dsrv cp avt-repl1:/results/. results/ >/dev/null 2>&1 || true
 }
 pull_client_results() {
     has_client || return 0
@@ -209,32 +255,38 @@ cmd_report() {
 }
 
 cmd_status() {
-    if has_server; then say "서버 장비"; csrv ps -a db repl; fi
+    if has_server; then
+        say "서버 장비"
+        if standby_elsewhere || ! has_standby; then csrv ps -a db repl1; else csrv ps -a db repl1 repl2; fi
+    fi
+    if has_standby && standby_elsewhere; then say "대기 서버 장비"; cstb ps -a repl2; fi
     if has_client; then say "클라이언트 장비"; ccli ps -a bench; fi
 }
 
 cmd_logs() {
     case "${1:-}" in
-        db|repl) csrv logs --tail 200 "$1" ;;
-        bench)   ccli logs --tail 200 bench ;;
-        *) die "logs <db|repl|bench>" ;;
+        db|repl1) csrv logs --tail 200 "$1" ;;
+        repl2)    cstb logs --tail 200 repl2 ;;
+        bench)    ccli logs --tail 200 bench ;;
+        *) die "logs <db|repl1|repl2|bench>" ;;
     esac
 }
 
 cmd_shell() {
     case "${1:-}" in
         db)    dsrv exec -it avt-db bash ;;
-        repl)  dsrv exec -it avt-repl bash ;;
+        repl1) dsrv exec -it avt-repl1 bash ;;
+        repl2) dstb exec -it avt-repl2 bash ;;
         bench) dcli exec -it avt-bench bash ;;
-        *) die "shell <db|repl|bench>" ;;
+        *) die "shell <db|repl1|repl2|bench>" ;;
     esac
 }
 
 cmd_sql() {
     case "${1:-}" in
         db)    dsrv exec -it avt-db isql -s 127.0.0.1 -port "$ALTIBASE_PORT" -u sys -p MANAGER ;;
-        repl1) dsrv exec -it avt-repl isql -s 127.0.0.1 -port 21121 -u sys -p MANAGER ;;
-        repl2) dsrv exec -it avt-repl isql -s 127.0.0.1 -port 21122 -u sys -p MANAGER ;;
+        repl1) dsrv exec -it avt-repl1 isql -s 127.0.0.1 -port "$REPL_MASTER_PORT" -u sys -p MANAGER ;;
+        repl2) dstb exec -it avt-repl2 isql -s 127.0.0.1 -port "$REPL_STANDBY_PORT" -u sys -p MANAGER ;;
         *) die "sql <db|repl1|repl2>" ;;
     esac
 }
@@ -242,7 +294,10 @@ cmd_sql() {
 cmd_down() {
     say "컨테이너 종료 (데이터와 결과는 유지)"
     if has_client; then ccli stop bench 2>/dev/null; ccli rm -f bench 2>/dev/null; fi
-    if has_server; then csrv stop db repl 2>/dev/null; csrv rm -f db repl 2>/dev/null; fi
+    if has_server; then csrv stop db repl1 2>/dev/null; csrv rm -f db repl1 2>/dev/null; fi
+    if has_standby; then cstb stop repl2 2>/dev/null; cstb rm -f repl2 2>/dev/null; fi
+    # 이전 버전의 이중화 컨테이너(avt-repl)가 남아 있으면 함께 지운다
+    if has_server; then dsrv rm -f avt-repl >/dev/null 2>&1; fi
     true
 }
 
@@ -402,7 +457,7 @@ cmd_doctor() {
     else d_bad "Docker Compose $v — $MIN_COMPOSE 이상이 필요합니다."; fi
     if docker buildx version >/dev/null 2>&1; then d_ok "docker buildx: $(docker buildx version | awk '{print $2}')"
     else d_warn "docker buildx 플러그인이 없습니다 (이미지 빌드에 필요할 수 있음). docker-buildx-plugin 을 설치하세요."; fi
-    case "$SERVER_DOCKER_HOST$CLIENT_DOCKER_HOST" in *ssh://*) need_ssh=1 ;; esac
+    case "$SERVER_DOCKER_HOST$CLIENT_DOCKER_HOST$STANDBY_DOCKER_HOST" in *ssh://*) need_ssh=1 ;; esac
     if [ "$need_ssh" = 1 ]; then
         if command -v ssh >/dev/null 2>&1; then d_ok "ssh 클라이언트 있음 (원격 장비 조작용)"
         else d_bad "ssh 클라이언트가 없습니다 (SERVER_DOCKER_HOST / CLIENT_DOCKER_HOST 가 ssh:// 인 경우 필요)."; fi
@@ -411,6 +466,7 @@ cmd_doctor() {
     else d_warn "$CONF 파일이 아직 없습니다. 기본값으로 이 장비만 점검합니다:  cp config/test.env.example config/test.env"; fi
 
     if has_server; then doctor_engine "서버 장비" dsrv "$SERVER_DOCKER_HOST"; fi
+    if has_standby && standby_elsewhere; then doctor_engine "대기 서버 장비" dstb "$STANDBY_DOCKER_HOST"; fi
     if has_client && { ! same_host || ! has_server; }; then doctor_engine "클라이언트 장비" dcli "$CLIENT_DOCKER_HOST"; fi
 
     echo
@@ -434,7 +490,7 @@ command -v docker >/dev/null 2>&1 || die "docker 명령을 찾을 수 없습니�
       Ubuntu:  ./tools/install_docker_ubuntu.sh      (자세한 내용: docs/TEST_GUIDE_DOCKER.md 2장)"
 if [ "$cmd" = "doctor" ]; then
     if [ -f "$CONF" ]; then load_config
-    else SERVER_DOCKER_HOST=""; CLIENT_DOCKER_HOST=""; NETWORK_MODE="bridge"; LOCAL_ROLE="all"; fi
+    else SERVER_DOCKER_HOST=""; CLIENT_DOCKER_HOST=""; STANDBY_DOCKER_HOST=""; REPL_STANDBY_ADDR=""; NETWORK_MODE="bridge"; LOCAL_ROLE="all"; fi
     cmd_doctor; exit $?
 fi
 docker compose version >/dev/null 2>&1 || die "Docker Compose 플러그인이 없습니다 ('docker compose version' 실패).

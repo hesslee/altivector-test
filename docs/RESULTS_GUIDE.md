@@ -131,6 +131,11 @@ vectordbbench altibasehnsw --case-type StreamingPerformanceCase
 
 ### 3.4 지표 4 — Failover 후 마스터-대기 노드 간 벡터 데이터 정합성
 
+지표 4, 5 는 마스터 노드와 대기 노드 사이에서 측정합니다. 노드 하나는 Altibase 하나이고, 노드를 어디에 두었는지
+(서버 2대 / 서버 1대의 컨테이너 2개 / 수동 설치 서버 1대의 인스턴스 2개)는 종합 결과표의 "노드 배치" 줄,
+`summary.json` 의 `nodes`, `command.txt` 의 `ALTIBASE_MASTER_*`, `ALTIBASE_STANDBY_*` 값으로 확인할 수 있습니다.
+`output.log` 첫머리에도 테스트 프로그램이 찍은 두 노드의 주소(`master s1: …`, `standby s2: …`)가 있습니다.
+
 | 항목 | 내용 |
 |---|---|
 | 측정 방법 | `tests/altibase_failback_sync.py`. 동기(EAGER) 양방향 복제 상태에서 마스터에 초당 약 500 row 를 삽입하는 도중 마스터 Altibase 프로세스를 kill → 대기노드 전체 row 덤프 → 마스터 재기동 → 마스터 전체 row 덤프 → 비교 |
@@ -180,7 +185,7 @@ grep "cycle" results/repl_lag/output.log
 Docker 방식에서는 컨테이너 안에서 본 값입니다. Linux 장비에서는 장비의 CPU·메모리가 그대로 보이고,
 Windows Docker Desktop 에서는 WSL2 가상머신에 할당된 자원이 보입니다.
 
-`server_sysinfo.txt` 는 이중화 테스트 컨테이너(`avt-repl`)에서 기록한 것으로, 벤치마크 DB 컨테이너(`avt-db`)와 같은 장비입니다.
+`server_sysinfo.txt` 는 이중화 마스터 노드 컨테이너(`avt-repl1`)에서 기록한 것으로, 벤치마크 DB 컨테이너(`avt-db`)와 같은 장비입니다.
 
 ## 5. 결과를 제출용으로 묶기
 

@@ -211,6 +211,10 @@ def build():
         p = sync["params"]
         md.append(f"- 동기(EAGER) 양방향 복제, {p['loaders']} 스레드 x {p['rate_per_loader']} row/s = "
                   f"초당 {p['total_rate']} row 삽입 중 마스터 프로세스 kill, 벡터 차원 {p['dim']}")
+        nd = sync.get("nodes") or {}
+        if nd:
+            where = "노드마다 장비(컨테이너) 하나" if nd.get("separate_nodes") else "한 장비에 인스턴스 2개"
+            md.append(f"- 노드 배치: {where} — 마스터 `{nd.get('master')}`, 대기 `{nd.get('standby')}`")
         md.append(f"- 측정 시각: {sync['time']}\n")
         rows_ = [[x["cycle"], f"{x['standby_rows']:,}", f"{x['master_rows']:,}", f"{x['identical_rows']:,}",
                   fmt(x["match_pct"], 4), "일치" if x["match"] else "**불일치**",
@@ -230,6 +234,10 @@ def build():
         p = lag["params"]
         md.append(f"- 비동기(LAZY) 복제, 회차당 {p['rows']} row 를 한 번에 삽입(1 commit)한 뒤 "
                   f"대기노드에 모두 반영될 때까지의 시간, 벡터 차원 {p['dim']}")
+        nd = lag.get("nodes") or {}
+        if nd:
+            where = "노드마다 장비(컨테이너) 하나" if nd.get("separate_nodes") else "한 장비에 인스턴스 2개"
+            md.append(f"- 노드 배치: {where} — 마스터 `{nd.get('master')}`, 대기 `{nd.get('standby')}`")
         md.append(f"- 측정 시각: {lag['time']}\n")
         rows_ = [[x["cycle"], fmt(x["insert_s"], 3), fmt(x["replicate_s"], 3), fmt(x["total_s"], 3)]
                  for x in lag["cycles"]]

@@ -41,6 +41,16 @@ if [ "${ALTIBASE_HOST:-}" = "host.docker.internal" ] || [ -z "${ALTIBASE_HOST:-}
     export ALTIBASE_HOST=127.0.0.1
 fi
 
+# 이중화 노드 배치: REPL_STANDBY_ADDR 가 있으면 서버 2대(서버마다 Altibase 1개), 없으면 서버 1대(인스턴스 2개).
+# 수동 설치에서는 서버 2대일 때 두 서버 모두 1번 인스턴스(포트 21121 / 복제 포트 31121)를 쓴다.
+if [ -n "${REPL_STANDBY_ADDR:-}" ]; then
+    export AVT_TWO_SERVERS=1
+    export REPL_MASTER_PORT=21121 REPL_MASTER_REPL_PORT=31121
+    export REPL_STANDBY_PORT=21121 REPL_STANDBY_REPL_PORT=31121
+else
+    export AVT_TWO_SERVERS=0
+fi
+
 # VectorDBBench 의 Altibase 클라이언트가 ODBC 드라이버를 찾는 기준 경로
 export ALTIBASE_HOME="$AVT_INSTANCE_BASE/altibase_home"
 export ALTIBASE_NLS_USE=UTF8

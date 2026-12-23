@@ -7,7 +7,7 @@
 #   config                 현재 설정과 각 장비의 Docker 상태 확인
 #   pull                   altivector 서버 이미지 내려받기
 #   build                  테스트용(벤치) 이미지 빌드
-#   up                     컨테이너 기동 (db, repl -> 서버 장비 / bench -> 클라이언트 장비)
+#   up                     컨테이너 기동 (db, repl1 -> 서버 장비 / repl2 -> 서버 또는 대기 서버 장비 / bench -> 클라이언트 장비)
 #   test all               전체 테스트 + 종합 결과표
 #   test search            지표 1,2  검색 응답 속도 / Recall@10
 #   test streaming         지표 3    스트리밍 검색 처리량
@@ -16,8 +16,8 @@
 #   report                 종합 결과표 생성 + 결과를 .\results 로 복사
 #   collect                결과(원천자료 포함)를 .\results 로 복사
 #   status                 컨테이너 상태
-#   logs <db|repl|bench>   컨테이너 로그
-#   shell <db|repl|bench>  컨테이너 안으로 들어가기
+#   logs <db|repl1|repl2|bench>   컨테이너 로그 (repl1: 이중화 마스터 노드, repl2: 대기 노드)
+#   shell <db|repl1|repl2|bench>  컨테이너 안으로 들어가기
 #   sql <db|repl1|repl2>   isql 접속 (db: 벤치마크 DB, repl1: 마스터, repl2: 대기)
 #   down                   컨테이너 종료 (데이터/결과 유지)
 #   clean [--all]          컨테이너 + DB 데이터 + 결과 볼륨 삭제 (--all: 내려받은 데이터셋도 삭제)
@@ -54,17 +54,28 @@ function Read-Config {
     foreach ($d in @(@('SERVER_DOCKER_HOST', ''), @('CLIENT_DOCKER_HOST', ''), @('NETWORK_MODE', 'bridge'),
                      @('ALTIVECTOR_IMAGE', 'hesslee/altivector:latest'), @('ALTIBASE_PORT', '21121'),
                      @('ALTIBASE_HOST', ''), @('REPEAT', '10'), @('VDBBENCH_REPO', ''), @('VDBBENCH_REF', ''),
-                     @('LOCAL_ROLE', 'all'))) {
+                     @('LOCAL_ROLE', 'all'), @('STANDBY_DOCKER_HOST', ''), @('REPL_MASTER_ADDR', ''), @('REPL_STANDBY_ADDR', ''),
+                     @('REPL_MASTER_PORT', '21131'), @('REPL_MASTER_REPL_PORT', '31131'),
+                     @('REPL_STANDBY_PORT', '21132'), @('REPL_STANDBY_REPL_PORT', '31132'))) {
         if (-not $script:Cfg.ContainsKey($d[0]) -or $script:Cfg[$d[0]] -eq '') { $script:Cfg[$d[0]] = $d[1] }
     }
     if ($script:Cfg['NETWORK_MODE'] -notin @('bridge', 'host')) {
         Die "NETWORK_MODE 는 bridge 또는 host 여야 합니다 (현재: $($script:Cfg['NETWORK_MODE']))"
     }
-    if ($script:Cfg['LOCAL_ROLE'] -notin @('all', 'server', 'client')) {
-        Die "LOCAL_ROLE 은 all, server, client 중 하나여야 합니다 (현재: $($script:Cfg['LOCAL_ROLE']))"
+    if ($script:Cfg['LOCAL_ROLE'] -notin @('all', 'server', 'standby', 'client')) {
+        Die "LOCAL_ROLE 은 all, server, standby, client 중 하나여야 합니다 (현재: $($script:Cfg['LOCAL_ROLE']))"
     }
     $script:Files = @('--env-file', $Conf, '-f', 'docker/compose.yaml', '-f', "docker/net-$($script:Cfg['NETWORK_MODE']).yaml")
+    # 이중화 노드를 서버 2대에 나눠 띄우는가 (REPL_STANDBY_ADDR 가 있으면 2대)
+    if (Test-TwoServers) {
+        if ($script:Cfg['REPL_MASTER_ADDR'] -eq '') { Die 'REPL_STANDBY_ADDR 를 설정했으면 REPL_MASTER_ADDR (마스터 서버의 IP)도 설정해야 합니다.' }
+        $script:Files += @('-f', "docker/repl-two-$($script:Cfg['NETWORK_MODE']).yaml")
+    } else {
+        if ($script:Cfg['LOCAL_ROLE'] -eq 'standby') { Die 'LOCAL_ROLE=standby 는 이중화 노드를 서버 2대에 나눌 때만 씁니다. REPL_MASTER_ADDR, REPL_STANDBY_ADDR 를 설정하세요.' }
+        $script:Cfg['STANDBY_DOCKER_HOST'] = $script:Cfg['SERVER_DOCKER_HOST']
+    }
 }
+function Test-TwoServers { return ([string]$script:Cfg['REPL_STANDBY_ADDR']) -ne '' }
 
 # 지정한 장비(서버/클라이언트)의 Docker 를 대상으로 docker 실행
 function Invoke-DockerOn([string]$dockerHost, [object[]]$dockerArgs) {
@@ -78,14 +89,20 @@ function Invoke-DockerOn([string]$dockerHost, [object[]]$dockerArgs) {
 }
 function Dsrv { Invoke-DockerOn $Cfg['SERVER_DOCKER_HOST'] $args }
 function Dcli { Invoke-DockerOn $Cfg['CLIENT_DOCKER_HOST'] $args }
+# 대기 서버 장비(이중화 대기 노드 avt-repl2 를 띄우는 곳). 서버가 1대면 서버 장비와 같다.
+function Dstb { Invoke-DockerOn $Cfg['STANDBY_DOCKER_HOST'] $args }
 function Csrv { Invoke-DockerOn $Cfg['SERVER_DOCKER_HOST'] (@('compose') + $Files + $args) }
 function Ccli { Invoke-DockerOn $Cfg['CLIENT_DOCKER_HOST'] (@('compose') + $Files + $args) }
+function Cstb { Invoke-DockerOn $Cfg['STANDBY_DOCKER_HOST'] (@('compose') + $Files + $args) }
 function Test-SameHost { return $Cfg['SERVER_DOCKER_HOST'] -eq $Cfg['CLIENT_DOCKER_HOST'] }
-# LOCAL_ROLE: 이 장비에서 서버 쪽/클라이언트 쪽 컨테이너를 다루는가
-function Test-HasServer { return $Cfg['LOCAL_ROLE'] -ne 'client' }
-function Test-HasClient { return $Cfg['LOCAL_ROLE'] -ne 'server' }
-function Assert-Server([string]$what) { if (-not (Test-HasServer)) { Die "LOCAL_ROLE=client 입니다. 이 작업($what)은 서버 장비에서 실행하세요." } }
-function Assert-Client([string]$what) { if (-not (Test-HasClient)) { Die "LOCAL_ROLE=server 입니다. 이 작업($what)은 클라이언트 장비에서 실행하세요." } }
+# LOCAL_ROLE: 이 장비에서 서버 쪽/대기 서버 쪽/클라이언트 쪽 컨테이너를 다루는가
+function Test-HasServer { return $Cfg['LOCAL_ROLE'] -in @('all', 'server') }
+function Test-HasClient { return $Cfg['LOCAL_ROLE'] -in @('all', 'client') }
+function Test-HasStandby { if (Test-TwoServers) { return $Cfg['LOCAL_ROLE'] -in @('all', 'standby') } else { return (Test-HasServer) } }
+# 대기 노드가 서버 장비와 다른 Docker 에 있는가
+function Test-StandbyElsewhere { return (Test-TwoServers) -and ((-not (Test-HasServer)) -or ($Cfg['STANDBY_DOCKER_HOST'] -ne $Cfg['SERVER_DOCKER_HOST'])) }
+function Assert-Server([string]$what) { if (-not (Test-HasServer)) { Die "LOCAL_ROLE=$($Cfg['LOCAL_ROLE']) 입니다. 이 작업($what)은 서버 장비에서 실행하세요." } }
+function Assert-Client([string]$what) { if (-not (Test-HasClient)) { Die "LOCAL_ROLE=$($Cfg['LOCAL_ROLE']) 입니다. 이 작업($what)은 클라이언트 장비에서 실행하세요." } }
 function Test-SrvContainer([string]$name) { Dsrv container inspect $name *> $null; return $LASTEXITCODE -eq 0 }
 function Test-CliContainer([string]$name) { Dcli container inspect $name *> $null; return $LASTEXITCODE -eq 0 }
 
@@ -95,6 +112,13 @@ function Cmd-Config {
     $c = $Cfg['CLIENT_DOCKER_HOST']; if ($c -eq '') { $c = '(이 장비)' }
     Write-Host "  서버 장비 Docker       : $s"
     Write-Host "  클라이언트 장비 Docker : $c"
+    if (Test-TwoServers) {
+        $b = $Cfg['STANDBY_DOCKER_HOST']; if ($b -eq '') { $b = '(이 장비)' }
+        Write-Host "  이중화 노드 배치       : 서버 2대 (마스터 $($Cfg['REPL_MASTER_ADDR']):$($Cfg['REPL_MASTER_PORT']), 대기 $($Cfg['REPL_STANDBY_ADDR']):$($Cfg['REPL_STANDBY_PORT']))"
+        Write-Host "  대기 서버 장비 Docker  : $b"
+    } else {
+        Write-Host '  이중화 노드 배치       : 서버 1대 (서버 장비에 컨테이너 2개: avt-repl1, avt-repl2)'
+    }
     Write-Host "  DB 접속 주소           : $($Cfg['ALTIBASE_HOST']):$($Cfg['ALTIBASE_PORT'])"
     Write-Host "  네트워크 방식          : $($Cfg['NETWORK_MODE'])"
     Write-Host "  서버 이미지            : $($Cfg['ALTIVECTOR_IMAGE'])"
@@ -106,6 +130,12 @@ function Cmd-Config {
         Dsrv version --format '  Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})'
         if ($LASTEXITCODE -ne 0) { Die '서버 장비의 Docker 에 접속할 수 없습니다' }
         Dsrv info --format '  CPU {{.NCPU}} 코어, 메모리 {{.MemTotal}} bytes'
+    }
+    if ((Test-HasStandby) -and (Test-StandbyElsewhere)) {
+        Say '대기 서버 장비 Docker 확인'
+        Dstb version --format '  Docker {{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})'
+        if ($LASTEXITCODE -ne 0) { Die '대기 서버 장비의 Docker 에 접속할 수 없습니다' }
+        Dstb info --format '  CPU {{.NCPU}} 코어, 메모리 {{.MemTotal}} bytes'
     }
     if (Test-HasClient) {
         Say '클라이언트 장비 Docker 확인'
@@ -121,6 +151,11 @@ function Cmd-Pull {
         Dsrv pull $Cfg['ALTIVECTOR_IMAGE']
         if ($LASTEXITCODE -ne 0) { Die '이미지를 내려받지 못했습니다' }
     }
+    if ((Test-HasStandby) -and (Test-StandbyElsewhere)) {
+        Say "서버 이미지 내려받기 (대기 서버 장비): $($Cfg['ALTIVECTOR_IMAGE'])"
+        Dstb pull $Cfg['ALTIVECTOR_IMAGE']
+        if ($LASTEXITCODE -ne 0) { Die '이미지를 내려받지 못했습니다' }
+    }
     if ((Test-HasClient) -and ((-not (Test-SameHost)) -or (-not (Test-HasServer)))) {
         Say "서버 이미지 내려받기 (클라이언트 장비): $($Cfg['ALTIVECTOR_IMAGE'])"
         Dcli pull $Cfg['ALTIVECTOR_IMAGE']
@@ -131,7 +166,12 @@ function Cmd-Pull {
 function Cmd-Build {
     if (Test-HasServer) {
         Say '벤치 이미지 빌드 (서버 장비)'
-        Csrv build repl
+        Csrv build repl1
+        if ($LASTEXITCODE -ne 0) { Die '빌드 실패' }
+    }
+    if ((Test-HasStandby) -and (Test-StandbyElsewhere)) {
+        Say '벤치 이미지 빌드 (대기 서버 장비)'
+        Cstb build repl2
         if ($LASTEXITCODE -ne 0) { Die '빌드 실패' }
     }
     if ((Test-HasClient) -and ((-not (Test-SameHost)) -or (-not (Test-HasServer)))) {
@@ -150,11 +190,22 @@ function Up-Db {
     Csrv up -d --wait db
     if ($LASTEXITCODE -ne 0) { Die 'avt-db 기동 실패  (.\avtest.cmd logs db 로 확인)' }
 }
+function Up-Standby {
+    if (-not (Test-HasStandby)) {
+        Write-Host "(LOCAL_ROLE=$($Cfg['LOCAL_ROLE']): 대기 노드 컨테이너(avt-repl2)는 대기 서버 장비에서 이미 기동되어 있어야 합니다)"
+        return
+    }
+    if (Test-StandbyElsewhere) { Say '이중화 대기 노드 기동 (대기 서버 장비, 준비될 때까지 대기)' }
+    else { Say '이중화 대기 노드 기동 (서버 장비, 준비될 때까지 대기)' }
+    Cstb up -d --wait repl2
+    if ($LASTEXITCODE -ne 0) { Die 'avt-repl2 기동 실패  (.\avtest.cmd logs repl2 로 확인)' }
+}
 function Up-Repl {
     Assert-Server '이중화 테스트'
-    Say '이중화 컨테이너 기동 (서버 장비, 인스턴스 2개 준비될 때까지 대기)'
-    Csrv up -d --wait repl
-    if ($LASTEXITCODE -ne 0) { Die 'avt-repl 기동 실패  (.\avtest.cmd logs repl 로 확인)' }
+    Up-Standby
+    Say '이중화 마스터 노드 기동 (서버 장비, 준비될 때까지 대기)'
+    Csrv up -d --wait repl1
+    if ($LASTEXITCODE -ne 0) { Die 'avt-repl1 기동 실패  (.\avtest.cmd logs repl1 로 확인)' }
 }
 function Up-Bench {
     Assert-Client '검색/스트리밍 테스트, 결과표 생성'
@@ -164,12 +215,16 @@ function Up-Bench {
 }
 
 function Cmd-Status {
-    if (Test-HasServer) { Say '서버 장비'; Csrv ps -a db repl }
+    if (Test-HasServer) {
+        Say '서버 장비'
+        if ((Test-StandbyElsewhere) -or (-not (Test-HasStandby))) { Csrv ps -a db repl1 } else { Csrv ps -a db repl1 repl2 }
+    }
+    if ((Test-HasStandby) -and (Test-StandbyElsewhere)) { Say '대기 서버 장비'; Cstb ps -a repl2 }
     if (Test-HasClient) { Say '클라이언트 장비'; Ccli ps -a bench }
 }
 
 function Cmd-Up {
-    if (Test-HasServer) { Up-Db; Up-Repl }
+    if (Test-HasServer) { Up-Db; Up-Repl } elseif (Test-HasStandby) { Up-Standby }
     if (Test-HasClient) { Up-Bench }
     Cmd-Status
 }
@@ -190,7 +245,7 @@ function Run-Test([string]$name) {
         }
         { $_ -in @('repl-lag', 'repl-sync') } {
             Up-Repl
-            Dsrv exec avt-repl avt run $name
+            Dsrv exec avt-repl1 avt run $name
             $script:TestOk = ($LASTEXITCODE -eq 0)
         }
         default { Die "알 수 없는 테스트: $name  (all|search|streaming|repl-sync|repl-lag)" }
@@ -199,9 +254,9 @@ function Run-Test([string]$name) {
 
 function Get-ServerResults {
     if (-not (Test-HasServer)) { return }
-    if (-not (Test-SrvContainer 'avt-repl')) { return }
+    if (-not (Test-SrvContainer 'avt-repl1')) { return }
     New-Item -ItemType Directory -Force results | Out-Null
-    Dsrv cp 'avt-repl:/results/.' 'results/' *> $null
+    Dsrv cp 'avt-repl1:/results/.' 'results/' *> $null
 }
 function Get-ClientResults {
     if (-not (Test-HasClient)) { return }
@@ -260,26 +315,28 @@ function Cmd-Test([string]$what) {
 function Cmd-Logs([string]$svc) {
     switch ($svc) {
         'db'    { Csrv logs --tail 200 db }
-        'repl'  { Csrv logs --tail 200 repl }
+        'repl1' { Csrv logs --tail 200 repl1 }
+        'repl2' { Cstb logs --tail 200 repl2 }
         'bench' { Ccli logs --tail 200 bench }
-        default { Die 'logs <db|repl|bench>' }
+        default { Die 'logs <db|repl1|repl2|bench>' }
     }
 }
 
 function Cmd-Shell([string]$svc) {
     switch ($svc) {
         'db'    { Dsrv exec -it avt-db bash }
-        'repl'  { Dsrv exec -it avt-repl bash }
+        'repl1' { Dsrv exec -it avt-repl1 bash }
+        'repl2' { Dstb exec -it avt-repl2 bash }
         'bench' { Dcli exec -it avt-bench bash }
-        default { Die 'shell <db|repl|bench>' }
+        default { Die 'shell <db|repl1|repl2|bench>' }
     }
 }
 
 function Cmd-Sql([string]$target) {
     switch ($target) {
         'db'    { Dsrv exec -it avt-db isql -s 127.0.0.1 -port $Cfg['ALTIBASE_PORT'] -u sys -p MANAGER }
-        'repl1' { Dsrv exec -it avt-repl isql -s 127.0.0.1 -port 21121 -u sys -p MANAGER }
-        'repl2' { Dsrv exec -it avt-repl isql -s 127.0.0.1 -port 21122 -u sys -p MANAGER }
+        'repl1' { Dsrv exec -it avt-repl1 isql -s 127.0.0.1 -port $Cfg['REPL_MASTER_PORT'] -u sys -p MANAGER }
+        'repl2' { Dstb exec -it avt-repl2 isql -s 127.0.0.1 -port $Cfg['REPL_STANDBY_PORT'] -u sys -p MANAGER }
         default { Die 'sql <db|repl1|repl2>' }
     }
 }
@@ -287,7 +344,10 @@ function Cmd-Sql([string]$target) {
 function Cmd-Down {
     Say '컨테이너 종료 (데이터와 결과는 유지)'
     if (Test-HasClient) { Ccli stop bench *> $null; Ccli rm -f bench *> $null }
-    if (Test-HasServer) { Csrv stop db repl *> $null; Csrv rm -f db repl *> $null }
+    if (Test-HasServer) { Csrv stop db repl1 *> $null; Csrv rm -f db repl1 *> $null }
+    if (Test-HasStandby) { Cstb stop repl2 *> $null; Cstb rm -f repl2 *> $null }
+    # 이전 버전의 이중화 컨테이너(avt-repl)가 남아 있으면 함께 지운다
+    if (Test-HasServer) { Dsrv rm -f avt-repl *> $null }
 }
 
 function Cmd-Clean([string]$opt) {
@@ -438,7 +498,7 @@ function Cmd-Doctor {
     $bx = [string](& docker buildx version 2>$null)
     if ($LASTEXITCODE -eq 0 -and $bx.Trim() -ne '') { D-Ok "docker buildx: $(@($bx.Trim() -split '\s+')[1])" }
     else { D-Warn 'docker buildx 플러그인이 없습니다 (이미지 빌드에 필요할 수 있음).' }
-    if (($Cfg['SERVER_DOCKER_HOST'] + $Cfg['CLIENT_DOCKER_HOST']) -like '*ssh://*') {
+    if (($Cfg['SERVER_DOCKER_HOST'] + $Cfg['CLIENT_DOCKER_HOST'] + $Cfg['STANDBY_DOCKER_HOST']) -like '*ssh://*') {
         if (Get-Command ssh -ErrorAction SilentlyContinue) { D-Ok 'ssh 클라이언트 있음 (원격 장비 조작용)' }
         else { D-Bad 'ssh 클라이언트가 없습니다.  설치: 설정 > 시스템 > 선택적 기능 > OpenSSH 클라이언트' }
     }
@@ -446,6 +506,7 @@ function Cmd-Doctor {
     else { D-Warn "$Conf 파일이 아직 없습니다. 기본값으로 이 장비만 점검합니다:  Copy-Item config\test.env.example config\test.env" }
 
     if (Test-HasServer) { Test-Engine '서버 장비' $Cfg['SERVER_DOCKER_HOST'] }
+    if ((Test-HasStandby) -and (Test-StandbyElsewhere)) { Test-Engine '대기 서버 장비' $Cfg['STANDBY_DOCKER_HOST'] }
     if ((Test-HasClient) -and ((-not (Test-SameHost)) -or (-not (Test-HasServer)))) { Test-Engine '클라이언트 장비' $Cfg['CLIENT_DOCKER_HOST'] }
 
     Write-Host ''
@@ -468,7 +529,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 }
 if ($cmd -eq 'doctor') {
     if (Test-Path $Conf) { Read-Config }
-    else { $Cfg['SERVER_DOCKER_HOST'] = ''; $Cfg['CLIENT_DOCKER_HOST'] = ''; $Cfg['NETWORK_MODE'] = 'bridge'; $Cfg['LOCAL_ROLE'] = 'all' }
+    else { $Cfg['SERVER_DOCKER_HOST'] = ''; $Cfg['CLIENT_DOCKER_HOST'] = ''; $Cfg['STANDBY_DOCKER_HOST'] = ''; $Cfg['REPL_STANDBY_ADDR'] = ''; $Cfg['NETWORK_MODE'] = 'bridge'; $Cfg['LOCAL_ROLE'] = 'all' }
     Cmd-Doctor
     exit 0
 }

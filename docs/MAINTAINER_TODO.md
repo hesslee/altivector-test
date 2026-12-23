@@ -348,6 +348,19 @@ VDBBENCH_REF=altivector-test-v1
 - **확인 부탁**: 그동안 306 QPS 를 어떤 방식(데이터셋, 인덱스 생성 시점, 동시 접속 수)으로 측정해 오셨는지와 지금 방식
   (Cohere 1M, 삽입 전 인덱스 생성, 동시 접속 5·10)이 같은지 확인해 주세요. 다르면 `config/test.env` 의 `STREAM_*` 값으로 맞출 수 있습니다.
 
+### 7.4 이중화 테스트를 노드마다 서버(컨테이너) 하나로
+
+- 이중화 테스트(지표 4, 5)는 이제 노드 하나가 "Altibase 1개"입니다.
+  - Docker, 서버 1대: 서버 장비에 컨테이너 2개 (`avt-repl1` 마스터, `avt-repl2` 대기)
+  - Docker, 서버 2대: 서버마다 컨테이너 1개 (`REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR` 설정)
+  - 수동 설치, 서버 2대: 서버마다 Altibase 1개 (같은 두 설정). 서버 1대면 예전처럼 인스턴스 2개
+- 이를 위해 VectorDBBench 의 두 테스트(`tests/altibase_failback_sync.py`, `tests/altibase_async_repl_timing.py`)가
+  노드별 주소(`ALTIBASE_MASTER_HOST`, `ALTIBASE_STANDBY_HOST`, `ALTIBASE_MASTER_REPL_HOST`, `ALTIBASE_STANDBY_REPL_HOST`)를
+  받도록 고쳤습니다. 주소를 주지 않으면 예전처럼 한 장비의 두 인스턴스로 동작합니다.
+- 확인한 것: Docker 서버 1대(컨테이너 2개), Docker 에서 서로 다른 네트워크·공개 포트를 거치는 2대 흉내,
+  수동 설치 2대 흉내(우분투 컨테이너 2개), 수동 설치 1대(인스턴스 2개).
+- **확인하지 못한 것: 실제 물리 서버 2대, `STANDBY_DOCKER_HOST=ssh://…` 원격 조작, `NETWORK_MODE=host` 의 2대 구성.**
+
 ---
 
 ## 8. 내가 확인한 것과 확인하지 못한 것

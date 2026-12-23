@@ -1,0 +1,7 @@
+# 이중화 노드를 서버 2대에 나눠 띄울 때 (REPL_STANDBY_ADDR 설정) + NETWORK_MODE=host (Linux 전용)
+#   포트 변환(NAT) 없이 장비의 네트워크를 그대로 쓴다.
+services:
+  repl1:
+    network_mode: host
+  repl2:
+    network_mode: host

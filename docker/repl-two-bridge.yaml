@@ -1,0 +1,11 @@
+# 이중화 노드를 서버 2대에 나눠 띄울 때 (REPL_STANDBY_ADDR 설정) + NETWORK_MODE=bridge
+#   각 노드가 상대 노드에서 접속할 수 있도록 서비스 포트와 복제 포트를 장비에 공개한다.
+services:
+  repl1:
+    ports:
+      - "${REPL_MASTER_PORT:-21131}:${REPL_MASTER_PORT:-21131}"
+      - "${REPL_MASTER_REPL_PORT:-31131}:${REPL_MASTER_REPL_PORT:-31131}"
+  repl2:
+    ports:
+      - "${REPL_STANDBY_PORT:-21132}:${REPL_STANDBY_PORT:-21132}"
+      - "${REPL_STANDBY_REPL_PORT:-31132}:${REPL_STANDBY_REPL_PORT:-31132}"

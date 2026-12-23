@@ -5,12 +5,16 @@ VectorDBBench 저장소의 이중화 테스트 프로그램을 그대로 실행�
   lag  : tests/altibase_async_repl_timing.py   (비동기 복제, 1,000 row 삽입 후 대기노드 반영 시간)
   sync : tests/altibase_failback_sync.py       (동기 복제, 삽입 중 마스터 kill 후 재기동, 노드간 비교)
 
-두 인스턴스의 설치 경로와 포트, 반복 횟수 등은 프로그램이 읽는 환경변수로 넘긴다
-(ALTIBASE_HOME, ALTIBASE_HOME2, ALTIBASE_PORT_NO, ALTIBASE_PORT_NO2, ..., LR_*, FB_*).
+두 노드의 주소와 포트, 반복 횟수 등은 프로그램이 읽는 환경변수로 넘긴다
+(ALTIBASE_HOME, ALTIBASE_MASTER_HOST, ALTIBASE_STANDBY_HOST, ALTIBASE_PORT_NO, ..., LR_*, FB_*).
 
-두 Altibase 인스턴스가 이 스크립트를 실행하는 장비(컨테이너)에 함께 떠 있어야 한다.
-  1번(마스터)  : $AVT_INSTANCE_BASE/altibase_home   포트 21121, 복제 포트 31121
-  2번(대기)    : $AVT_INSTANCE_BASE/altibase_home2  포트 21122, 복제 포트 31122
+이 스크립트는 마스터 노드에서 실행한다 (마스터를 kill 하고 다시 기동하기 때문). 노드 배치는 두 가지다.
+  노드마다 장비(컨테이너) 하나   REPL_STANDBY_ADDR 가 설정된 경우. Docker 방식은 항상 이 배치다.
+      마스터 : 이 장비.       주소 REPL_MASTER_ADDR,  포트 REPL_MASTER_PORT / REPL_MASTER_REPL_PORT
+      대기   : 다른 장비.     주소 REPL_STANDBY_ADDR, 포트 REPL_STANDBY_PORT / REPL_STANDBY_REPL_PORT
+  한 장비에 인스턴스 2개         REPL_STANDBY_ADDR 가 비어 있는 경우 (수동 설치, 서버 1대)
+      1번(마스터) : $AVT_INSTANCE_BASE/altibase_home   포트 21121, 복제 포트 31121
+      2번(대기)   : $AVT_INSTANCE_BASE/altibase_home2  포트 21122, 복제 포트 31122
 
 원천자료
   results/repl_lag/output.log                    테스트 프로그램 출력 전체
@@ -27,22 +31,48 @@ import sys
 
 import avt_common as c
 
+NODE_NAMES = {"s1": "마스터 노드", "s2": "대기 노드"}
+
 PROGRAMS = {
     "lag": "altibase_async_repl_timing.py",
     "sync": "altibase_failback_sync.py",
 }
 
 
+def two_nodes():
+    return bool(c.env("REPL_STANDBY_ADDR"))
+
+
 def instance_layout():
     base = c.env("AVT_INSTANCE_BASE", "/altibase")
+    home1 = c.env("ALTIBASE_HOME1", os.path.join(base, "altibase_home"))
+    if two_nodes():
+        if not c.env("REPL_MASTER_ADDR"):
+            sys.exit("[avt] REPL_STANDBY_ADDR 를 설정했으면 REPL_MASTER_ADDR (대기 노드에서 본 마스터 주소)도 설정해야 합니다.")
+        return {
+            # 테스트는 마스터 노드에서 실행하므로 마스터에는 127.0.0.1 로 접속한다.
+            "s1": {"home": home1, "host": "127.0.0.1", "repl_host": c.env("REPL_MASTER_ADDR"),
+                   "port": c.env("REPL_MASTER_PORT", "21131"), "repl_port": c.env("REPL_MASTER_REPL_PORT", "31131")},
+            "s2": {"host": c.env("REPL_STANDBY_ADDR"), "repl_host": c.env("REPL_STANDBY_ADDR"),
+                   "port": c.env("REPL_STANDBY_PORT", "21132"), "repl_port": c.env("REPL_STANDBY_REPL_PORT", "31132")},
+        }
     return {
-        "s1": {"home": c.env("ALTIBASE_HOME1", os.path.join(base, "altibase_home")),
-               "host": "127.0.0.1", "port": c.env("ALTIBASE_PORT1", "21121"),
+        "s1": {"home": home1, "host": "127.0.0.1", "port": c.env("ALTIBASE_PORT1", "21121"),
                "repl_port": c.env("ALTIBASE_REPL_PORT1", "31121")},
         "s2": {"home": c.env("ALTIBASE_HOME2", os.path.join(base, "altibase_home2")),
                "host": "127.0.0.1", "port": c.env("ALTIBASE_PORT2", "21122"),
                "repl_port": c.env("ALTIBASE_REPL_PORT2", "31122")},
     }
+
+
+def node_info():
+    """요약과 결과표에 남기는 노드 배치."""
+    layout = instance_layout()
+    info = {"separate_nodes": two_nodes()}
+    for name, key in (("s1", "master"), ("s2", "standby")):
+        inst = layout[name]
+        info[key] = f"{inst.get('repl_host', inst['host'])}:{inst['port']} (복제 포트 {inst['repl_port']})"
+    return info
 
 
 def run_program(kind, d, layout, settings):
@@ -51,13 +81,25 @@ def run_program(kind, d, layout, settings):
     if not os.path.isfile(path):
         print(f"[avt] 테스트 프로그램이 없습니다: {path}")
         return 3
+    if two_nodes():
+        with open(path, encoding="utf-8") as f:
+            if "ALTIBASE_STANDBY_HOST" not in f.read():
+                print("[avt] 설치된 VectorDBBench 가 옛 버전입니다 (노드별 주소를 받지 못함).\n"
+                      "      Docker: 벤치 이미지를 다시 빌드하세요 (avtest build).\n"
+                      "      수동 설치: ./manual/04_install_vectordbbench.sh 를 다시 실행하세요.")
+                return 3
     passed = dict(settings)
     passed.update({
-        "ALTIBASE_HOME": layout["s1"]["home"], "ALTIBASE_HOME2": layout["s2"]["home"],
+        "ALTIBASE_HOME": layout["s1"]["home"],
         "ALTIBASE_PORT_NO": layout["s1"]["port"], "ALTIBASE_PORT_NO2": layout["s2"]["port"],
         "ALTIBASE_REPLICATION_PORT_NO": layout["s1"]["repl_port"],
         "ALTIBASE_REPLICATION_PORT_NO2": layout["s2"]["repl_port"],
     })
+    if two_nodes():
+        passed.update({
+            "ALTIBASE_MASTER_HOST": layout["s1"]["host"], "ALTIBASE_MASTER_REPL_HOST": layout["s1"]["repl_host"],
+            "ALTIBASE_STANDBY_HOST": layout["s2"]["host"], "ALTIBASE_STANDBY_REPL_HOST": layout["s2"]["repl_host"],
+        })
     cmd = [sys.executable, "-u", os.path.join("tests", PROGRAMS[kind])]
     with open(os.path.join(d, "command.txt"), "w", encoding="utf-8") as f:
         f.write(f"# 실행 위치: {c.vdbbench_dir()}\n# 시작 시각: {c.now()}\n")
@@ -86,10 +128,12 @@ def check_instances(layout):
             conn = pyodbc.connect(cs, autocommit=True, timeout=10)
             conn.cursor().execute("SELECT 1 FROM DUAL").fetchall()
             conn.close()
-            print(f"[avt] {name} 접속 확인: {inst['host']}:{inst['port']}  (home={inst['home']})")
+            print(f"[avt] {NODE_NAMES[name]} 접속 확인: {inst['host']}:{inst['port']}")
         except Exception as e:  # noqa: BLE001
             ok = False
-            print(f"[avt] {name} 접속 실패: {inst['host']}:{inst['port']}  {e}")
+            print(f"[avt] {NODE_NAMES[name]} 접속 실패: {inst['host']}:{inst['port']}  {e}")
+            if name == "s2" and two_nodes():
+                print("      대기 노드가 떠 있는지, 마스터 노드에서 그 주소와 포트로 접속되는지(방화벽) 확인하세요.")
     return ok
 
 
@@ -157,6 +201,7 @@ def finish_lag(d, log_path, rc):
         "test": "repl_lag", "finished": True, "time": c.now(), "exit_code": rc,
         "planned_cycles": planned, "ok_cycles": len(cycles),
         "params": {"rows": c.env_int("REPL_LAG_ROWS", 1000), "dim": c.env_int("REPL_LAG_DIM", 128)},
+        "nodes": node_info(),
         "avg_insert_s": c.mean([x["insert_s"] for x in cycles]),
         "avg_replicate_s": c.mean([x["replicate_s"] for x in cycles]),
         "max_replicate_s": max([x["replicate_s"] for x in cycles], default=None),
@@ -228,6 +273,7 @@ def finish_sync(d, outdir, rc):
                    "rate_per_loader": c.env_int("REPL_SYNC_RATE_PER_LOADER", 50),
                    "total_rate": c.env_int("REPL_SYNC_LOADERS", 10) * c.env_int("REPL_SYNC_RATE_PER_LOADER", 50),
                    "dim": c.env_int("REPL_SYNC_DIM", 128)},
+        "nodes": node_info(),
         "avg_match_pct": c.mean([x["match_pct"] for x in cycles]),
         "cycles": cycles,
     }

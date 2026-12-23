@@ -29,29 +29,32 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 
 ## 1. 전체 구성
 
-컨테이너는 3개입니다.
+컨테이너는 4개입니다.
 
 | 컨테이너 | 이미지 | 띄우는 장비 | 역할 |
 |---|---|---|---|
 | `avt-db` | `hesslee/altivector` | 서버 장비 | 벤치마크 대상 Altibase 서버 (포트 21121). 지표 1, 2, 3 |
 | `avt-bench` | `altivector-test-bench:local` | 클라이언트 장비 | VectorDBBench 실행. `avt-db` 에 접속해 지표 1, 2, 3 측정. 종합 결과표 생성 |
-| `avt-repl` | `altivector-test-bench:local` | 서버 장비 | Altibase 인스턴스 2개(마스터 21121, 대기 21122)와 이중화 테스트 프로그램. 지표 4, 5 |
+| `avt-repl1` | `altivector-test-bench:local` | 서버 장비 | 이중화 **마스터 노드**. Altibase 1개(포트 21131 / 복제 31131)와 이중화 테스트 프로그램. 지표 4, 5 |
+| `avt-repl2` | `altivector-test-bench:local` | 서버 장비 또는 **대기 서버 장비** | 이중화 **대기 노드**. Altibase 1개(포트 21132 / 복제 31132) |
 
 ```
-   클라이언트 장비                              서버 장비
- ┌───────────────────┐                 ┌──────────────────────────────────┐
- │ avt-bench         │   ODBC :21121   │ avt-db   (Altibase, 벤치마크 DB) │
- │  VectorDBBench    │ ───────────────>│                                  │
- │  검색 / 스트리밍  │                 │ avt-repl                         │
- └───────────────────┘                 │   Altibase 마스터 ⇄ 대기 (복제)  │
-                                       │   이중화 테스트 프로그램         │
-                                       └──────────────────────────────────┘
+   클라이언트 장비                    서버 장비                              대기 서버 장비 (서버 2대 구성일 때)
+ ┌───────────────────┐         ┌──────────────────────────────┐
+ │ avt-bench         │  ODBC   │ avt-db  (Altibase, 벤치마크 DB)│
+ │  VectorDBBench    │ ───────>│                              │        ┌──────────────────────────┐
+ │  검색 / 스트리밍  │ :21121  │ avt-repl1  이중화 마스터 노드 │  복제  │ avt-repl2  이중화 대기 노드│
+ └───────────────────┘         │   Altibase + 테스트 프로그램  │ <────> │   Altibase               │
+                               └──────────────────────────────┘        └──────────────────────────┘
+                                 (서버가 1대면 avt-repl2 도 서버 장비에 함께 뜹니다)
 ```
 
 - `altivector-test-bench:local` 이미지는 `hesslee/altivector` 이미지 위에 Python 3.11 과 VectorDBBench 를 올린 것으로,
   이 저장소의 `docker/Dockerfile.bench` 로 직접 빌드합니다 (`build` 명령).
-- 이중화 테스트(지표 4, 5)는 마스터 프로세스를 직접 kill/재기동해야 하므로 두 인스턴스가 있는 컨테이너 **안에서** 실행됩니다.
-  그래서 벤치마크 DB(`avt-db`)와 분리된 별도 컨테이너(`avt-repl`)를 씁니다.
+- 이중화 노드는 **컨테이너 1개에 Altibase 1개**입니다. 서버가 1대면 두 컨테이너가 같은 장비에서 서로 복제하고,
+  2대면 장비마다 하나씩 떠서 장비 사이의 네트워크로 복제합니다 ([4.5](#45-이중화-노드를-서버-2대에-나누기)).
+- 이중화 테스트(지표 4, 5)는 마스터 프로세스를 직접 kill/재기동해야 하므로 마스터 노드 컨테이너(`avt-repl1`) **안에서** 실행됩니다.
+  대기 노드에는 네트워크로 접속합니다. 벤치마크 DB(`avt-db`)와는 분리되어 있습니다.
 - 테스트 결과는 Docker 볼륨에 쌓이고, `report` / `collect` 명령이 명령을 실행한 장비의 `results/` 폴더로 복사합니다.
 
 ## 2. 준비 사항
@@ -322,17 +325,19 @@ Copy-Item config\test.env.example config\test.env
 
 ## 4. 컨테이너를 어느 장비에 띄울지 정하기
 
-`config/test.env` 의 맨 위 5개 항목으로 정합니다.
+`config/test.env` 의 맨 위 항목들로 정합니다.
 
 | 항목 | 뜻 |
 |---|---|
-| `SERVER_DOCKER_HOST` | `avt-db`, `avt-repl` 을 띄울 장비의 Docker. 비우면 명령을 실행하는 이 장비 |
+| `SERVER_DOCKER_HOST` | `avt-db`, `avt-repl1` 을 띄울 장비의 Docker. 비우면 명령을 실행하는 이 장비 |
 | `CLIENT_DOCKER_HOST` | `avt-bench` 를 띄울 장비의 Docker. 비우면 이 장비 |
-| `LOCAL_ROLE` | 이 장비에서 다룰 범위. `all`(기본) / `server` / `client` |
+| `LOCAL_ROLE` | 이 장비에서 다룰 범위. `all`(기본) / `server` / `standby` / `client` |
+| `REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR` | 이중화 노드를 서버 2대에 나눌 때 두 서버의 IP. 비우면 서버 1대 ([4.5](#45-이중화-노드를-서버-2대에-나누기)) |
+| `STANDBY_DOCKER_HOST` | 서버 2대일 때 `avt-repl2` 를 띄울 장비의 Docker |
 | `ALTIBASE_HOST`, `ALTIBASE_PORT` | `avt-bench` 가 DB 에 접속할 때 쓰는 주소와 포트 |
 | `NETWORK_MODE` | `bridge`(기본) 또는 `host`(Linux 전용) |
 
-세 가지 구성 가운데 하나를 고릅니다.
+세 가지 구성 가운데 하나를 고릅니다. 이중화 노드를 서버 2대에 나누는 것은 어느 구성에나 더할 수 있습니다 (4.5).
 
 ### 4.1 구성 A — 장비 1대에 모두 띄우기
 
@@ -442,6 +447,55 @@ ssh ubuntu@192.168.0.11 docker version
 
 `host` 를 쓸 때 `ALTIBASE_HOST` 는 서버 장비의 IP 로 적습니다 (구성 A 에서는 `127.0.0.1`).
 
+### 4.5 이중화 노드를 서버 2대에 나누기
+
+지표 4, 5 를 **서버 2대(마스터 서버, 대기 서버)** 로 측정하는 구성입니다. 가장 정식에 가까운 방식입니다.
+두 주소를 비워 두면 서버 1대 구성이 되어 `avt-repl1`, `avt-repl2` 가 서버 장비에 함께 뜹니다.
+
+```
+REPL_MASTER_ADDR=192.168.0.11
+REPL_STANDBY_ADDR=192.168.0.13
+```
+
+- `REPL_MASTER_ADDR` 는 서버 장비(마스터)의 IP, `REPL_STANDBY_ADDR` 는 대기 서버 장비의 IP 입니다.
+- 두 서버가 서로 다음 포트로 접속할 수 있어야 합니다 (방화벽).
+
+  | 방향 | 포트 | 용도 |
+  |---|---|---|
+  | 마스터 → 대기 | `21132` (`REPL_STANDBY_PORT`) | 테스트 프로그램이 대기 노드에 접속 |
+  | 마스터 → 대기 | `31132` (`REPL_STANDBY_REPL_PORT`) | 복제 |
+  | 대기 → 마스터 | `31131` (`REPL_MASTER_REPL_PORT`) | 복제 |
+
+대기 서버의 컨테이너를 띄우는 방법은 둘 중 하나입니다.
+
+**(가) 대기 서버에도 저장소를 받아 따로 실행** — 대기 서버의 `config/test.env` 에 위 두 주소와 `LOCAL_ROLE=standby` 를 적고:
+
+```bash
+./avtest.sh build
+```
+
+```bash
+./avtest.sh up
+```
+
+그다음 서버 장비(`LOCAL_ROLE=server` 또는 `all`, 같은 두 주소)에서 이중화 테스트를 실행합니다.
+
+```bash
+./avtest.sh test repl-lag
+```
+
+```bash
+./avtest.sh test repl-sync
+```
+
+**(나) 한 곳에서 ssh 로 조작** — 구성 C 처럼 대기 서버의 Docker 주소를 적습니다. `build`, `up`, `test` 가 대기 서버까지 함께 다룹니다.
+
+```
+STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.13
+```
+
+실제로 어떤 노드 사이에서 측정했는지는 종합 결과표의 "노드 배치" 줄과 `results/repl_*/command.txt` 에 남습니다.
+
 ## 5. 이미지 준비
 
 서버 이미지를 내려받습니다 (약 750 MB).
@@ -467,7 +521,7 @@ ssh ubuntu@192.168.0.11 docker version
 이 명령이 하는 일:
 
 1. `avt-db`, `avt-bench` 기동 → `search` (지표 1, 2) → `streaming` (지표 3)
-2. `avt-repl` 기동 → `repl-lag` (지표 5) → `repl-sync` (지표 4)
+2. `avt-repl2`(대기 노드), `avt-repl1`(마스터 노드) 기동 → `repl-lag` (지표 5) → `repl-sync` (지표 4)
 3. 종합 결과표 생성, 모든 결과를 `results/` 로 복사
 
 끝나면 화면에 종합 결과표가 출력됩니다. 파일로는 다음 위치에 있습니다.
@@ -862,7 +916,8 @@ DB 데이터와 결과 볼륨까지 삭제 (명령을 실행한 장비의 `resul
 | `config/test.env 파일이 없습니다` | [3장](#3-저장소-받기와-설정-파일-만들기) 의 복사 명령 실행 |
 | `pull` 에서 이미지를 못 받음 | 인터넷/프록시 확인. `docker pull hesslee/altivector:latest` 를 직접 실행해 오류 확인 |
 | `avt-db 기동 실패` | `./avtest.sh logs db`. 메모리가 부족하면 `DB_MEM_MAX_DB_SIZE`, `DB_SHM_SIZE` 를 장비에 맞게 줄임 |
-| `avt-repl 기동 실패` | `./avtest.sh logs repl`. `REPL_MEM_MAX_DB_SIZE`, `REPL_SHM_SIZE` 확인 |
+| `avt-repl1` / `avt-repl2` 기동 실패 | `./avtest.sh logs repl1` (또는 `repl2`). `REPL_MEM_MAX_DB_SIZE`, `REPL_SHM_SIZE` 확인 |
+| 이중화 테스트에서 `대기 노드 접속 실패` | 대기 노드가 떠 있는지(`status`), 서버 2대 구성이면 `REPL_STANDBY_ADDR` 와 방화벽(4.5 의 포트) 확인 |
 | `클라이언트 컨테이너에서 DB 에 접속할 수 없습니다` | `ALTIBASE_HOST` 가 서버 장비 IP 인지, 서버 방화벽에서 21121 포트가 열렸는지, 서버에서 `./avtest.sh status` 로 `avt-db` 가 `healthy` 인지 확인 |
 | 포트 21121 이 이미 사용 중 | `config/test.env` 의 `ALTIBASE_PORT` 를 다른 값(예: 21131)으로 바꾸고 `./avtest.sh down` 후 다시 실행 |
 | 데이터셋 내려받기가 매우 느림 / 실패 | `assets.zilliz.com` 접속 확인. 다시 실행하면 이어서 받음. 받은 파일은 `avtest_avt_dataset` 볼륨에 남아 재사용됨 |
@@ -898,8 +953,8 @@ DB 데이터와 결과 볼륨까지 삭제 (명령을 실행한 장비의 `resul
 | `report` | 종합 결과표 생성 + 결과를 `results/` 로 복사 |
 | `collect` | 결과(원천자료)를 `results/` 로 복사 |
 | `status` | 컨테이너 상태 |
-| `logs <db\|repl\|bench>` | 컨테이너 로그 |
-| `shell <db\|repl\|bench>` | 컨테이너 안으로 들어가기 |
+| `logs <db\|repl1\|repl2\|bench>` | 컨테이너 로그 |
+| `shell <db\|repl1\|repl2\|bench>` | 컨테이너 안으로 들어가기 |
 | `sql <db\|repl1\|repl2>` | isql 접속 |
 | `down` | 컨테이너 종료 (데이터 유지) |
 | `clean [--all]` | 컨테이너 + 데이터 삭제 |
