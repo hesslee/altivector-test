@@ -360,7 +360,9 @@ VDBBENCH_REF=altivector-test-v1
   받도록 고쳤습니다 (commit `33503f2`, `main` 에 push 됨). 주소를 주지 않으면 예전처럼 한 장비의 두 인스턴스로 동작합니다.
 - 확인한 것: Docker 서버 1대(컨테이너 2개), Docker 에서 서로 다른 네트워크·공개 포트를 거치는 2대 흉내,
   수동 설치 2대 흉내(우분투 컨테이너 2개), 수동 설치 1대(인스턴스 2개).
-- **확인하지 못한 것: 실제 물리 서버 2대, `STANDBY_DOCKER_HOST=ssh://…` 원격 조작, `NETWORK_MODE=host` 의 2대 구성.**
+- 2026-12-24 추가 확인: 실제 장비 2대(Rocky Linux 9.7, 이 PC 에서 ssh 로 조작)에서 `STANDBY_DOCKER_HOST=ssh://…` 로
+  이중화 노드를 두 장비에 나눠 `test all` 통과 (소규모 설정. 대기 쪽 장비는 firewalld 가 켜진 상태 그대로).
+- **확인하지 못한 것: `NETWORK_MODE=host` 의 2대 구성, `LOCAL_ROLE=standby` 로 대기 서버에서 따로 띄우는 경로, 공식 조건(Cohere 1M, 10회) 측정.**
 
 ---
 
