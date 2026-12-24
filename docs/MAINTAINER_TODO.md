@@ -280,7 +280,8 @@ curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.
 벤치 이미지는 빌드할 때마다 `VDBBENCH_REF` (기본 `main`) 가 가리키는 최신 commit 을 받습니다 (수동 설치의 4단계 스크립트도 같음). `main` 에 commit 이 더 쌓이면 심사 시점마다 테스트 프로그램이 달라질 수 있으므로,
 심사용 버전에 tag 를 붙이고 그 tag 를 쓰게 하는 것을 권합니다. (사용된 commit 은 어느 경우든 `results/env/*_sysinfo.txt` 에 기록됩니다.)
 
-현재 `main` 의 마지막 commit 은 `f15dfb9` 입니다. **키트는 이 commit 이후의 VectorDBBench 가 필요합니다** (스트리밍 옵션, 7장 참고).
+현재 `main` 의 마지막 commit 은 `33503f2` 입니다. **키트는 이 commit 이후의 VectorDBBench 가 필요합니다**
+(스트리밍 옵션은 `f15dfb9`, 이중화 노드별 주소는 `33503f2` 에서 추가. 7장 참고).
 
 - [ ] PowerShell:
 
@@ -356,7 +357,7 @@ VDBBENCH_REF=altivector-test-v1
   - 수동 설치, 서버 2대: 서버마다 Altibase 1개 (같은 두 설정). 서버 1대면 예전처럼 인스턴스 2개
 - 이를 위해 VectorDBBench 의 두 테스트(`tests/altibase_failback_sync.py`, `tests/altibase_async_repl_timing.py`)가
   노드별 주소(`ALTIBASE_MASTER_HOST`, `ALTIBASE_STANDBY_HOST`, `ALTIBASE_MASTER_REPL_HOST`, `ALTIBASE_STANDBY_REPL_HOST`)를
-  받도록 고쳤습니다. 주소를 주지 않으면 예전처럼 한 장비의 두 인스턴스로 동작합니다.
+  받도록 고쳤습니다 (commit `33503f2`, `main` 에 push 됨). 주소를 주지 않으면 예전처럼 한 장비의 두 인스턴스로 동작합니다.
 - 확인한 것: Docker 서버 1대(컨테이너 2개), Docker 에서 서로 다른 네트워크·공개 포트를 거치는 2대 흉내,
   수동 설치 2대 흉내(우분투 컨테이너 2개), 수동 설치 1대(인스턴스 2개).
 - **확인하지 못한 것: 실제 물리 서버 2대, `STANDBY_DOCKER_HOST=ssh://…` 원격 조작, `NETWORK_MODE=host` 의 2대 구성.**
