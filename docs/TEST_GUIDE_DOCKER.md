@@ -542,10 +542,12 @@ ssh ubuntu@192.168.0.11 docker version
 
 ```
 REPL_MASTER_ADDR=192.168.0.11
-REPL_STANDBY_ADDR=192.168.0.13
+REPL_STANDBY_ADDR=192.168.0.12
 ```
 
 - `REPL_MASTER_ADDR` 는 서버 장비(마스터)의 IP, `REPL_STANDBY_ADDR` 는 대기 서버 장비의 IP 입니다.
+- 위 예는 장비 2대 구성입니다. 검색·스트리밍 테스트에서 클라이언트였던 장비(`192.168.0.12`)를 이중화 테스트에서는 대기 서버로 씁니다.
+  대기 서버를 별도의 세 번째 장비에 두려면 그 장비의 IP 를 적으면 됩니다.
 - 두 서버가 서로 다음 포트로 접속할 수 있어야 합니다 (방화벽).
 
   | 방향 | 포트 | 용도 |
@@ -583,7 +585,7 @@ REPL_STANDBY_ADDR=192.168.0.13
 **(나) 한 곳에서 ssh 로 조작** — 구성 C 처럼 대기 서버의 Docker 주소를 적습니다. `build`, `up`, `test` 가 대기 서버까지 함께 다룹니다.
 
 ```
-STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.13
+STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 ```
 
 실제로 어떤 노드 사이에서 측정했는지는 종합 결과표의 "노드 배치" 줄과 `results/repl_*/command.txt` 에 남습니다.

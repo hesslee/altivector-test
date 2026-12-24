@@ -272,21 +272,24 @@ cmd_logs() {
     esac
 }
 
+# 터미널에서 실행하면 -it, 입력을 파이프로 넘기면(예: echo "select ..." | ./avtest.sh sql db) -i
+tty_opt() { if [ -t 0 ]; then echo "-it"; else echo "-i"; fi; }
+
 cmd_shell() {
     case "${1:-}" in
-        db)    dsrv exec -it avt-db bash ;;
-        repl1) dsrv exec -it avt-repl1 bash ;;
-        repl2) dstb exec -it avt-repl2 bash ;;
-        bench) dcli exec -it avt-bench bash ;;
+        db)    dsrv exec $(tty_opt) avt-db bash ;;
+        repl1) dsrv exec $(tty_opt) avt-repl1 bash ;;
+        repl2) dstb exec $(tty_opt) avt-repl2 bash ;;
+        bench) dcli exec $(tty_opt) avt-bench bash ;;
         *) die "shell <db|repl1|repl2|bench>" ;;
     esac
 }
 
 cmd_sql() {
     case "${1:-}" in
-        db)    dsrv exec -it avt-db isql -s 127.0.0.1 -port "$ALTIBASE_PORT" -u sys -p MANAGER ;;
-        repl1) dsrv exec -it avt-repl1 isql -s 127.0.0.1 -port "$REPL_MASTER_PORT" -u sys -p MANAGER ;;
-        repl2) dstb exec -it avt-repl2 isql -s 127.0.0.1 -port "$REPL_STANDBY_PORT" -u sys -p MANAGER ;;
+        db)    dsrv exec $(tty_opt) avt-db isql -s 127.0.0.1 -port "$ALTIBASE_PORT" -u sys -p MANAGER ;;
+        repl1) dsrv exec $(tty_opt) avt-repl1 isql -s 127.0.0.1 -port "$REPL_MASTER_PORT" -u sys -p MANAGER ;;
+        repl2) dstb exec $(tty_opt) avt-repl2 isql -s 127.0.0.1 -port "$REPL_STANDBY_PORT" -u sys -p MANAGER ;;
         *) die "sql <db|repl1|repl2>" ;;
     esac
 }

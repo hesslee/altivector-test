@@ -49,8 +49,10 @@ Docker 를 쓰지 않고 Linux 장비(Ubuntu, Rocky Linux)에 altivector(Altibas
 
 ```
 REPL_MASTER_ADDR=192.168.0.11
-REPL_STANDBY_ADDR=192.168.0.13
+REPL_STANDBY_ADDR=192.168.0.12
 ```
+
+(장비 2대 구성의 예: `192.168.0.11` 은 서버 장비, `192.168.0.12` 는 지표 1, 2, 3 에서 클라이언트였던 장비)
 
 | 장비 | 설치하는 것 | 실행하는 것 |
 |---|---|---|

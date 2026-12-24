@@ -322,21 +322,24 @@ function Cmd-Logs([string]$svc) {
     }
 }
 
+# 터미널에서 실행하면 -it, 입력을 파이프로 넘기면 -i
+function Get-TtyOpt { if ([Console]::IsInputRedirected) { '-i' } else { '-it' } }
+
 function Cmd-Shell([string]$svc) {
     switch ($svc) {
-        'db'    { Dsrv exec -it avt-db bash }
-        'repl1' { Dsrv exec -it avt-repl1 bash }
-        'repl2' { Dstb exec -it avt-repl2 bash }
-        'bench' { Dcli exec -it avt-bench bash }
+        'db'    { Dsrv exec (Get-TtyOpt) avt-db bash }
+        'repl1' { Dsrv exec (Get-TtyOpt) avt-repl1 bash }
+        'repl2' { Dstb exec (Get-TtyOpt) avt-repl2 bash }
+        'bench' { Dcli exec (Get-TtyOpt) avt-bench bash }
         default { Die 'shell <db|repl1|repl2|bench>' }
     }
 }
 
 function Cmd-Sql([string]$target) {
     switch ($target) {
-        'db'    { Dsrv exec -it avt-db isql -s 127.0.0.1 -port $Cfg['ALTIBASE_PORT'] -u sys -p MANAGER }
-        'repl1' { Dsrv exec -it avt-repl1 isql -s 127.0.0.1 -port $Cfg['REPL_MASTER_PORT'] -u sys -p MANAGER }
-        'repl2' { Dstb exec -it avt-repl2 isql -s 127.0.0.1 -port $Cfg['REPL_STANDBY_PORT'] -u sys -p MANAGER }
+        'db'    { Dsrv exec (Get-TtyOpt) avt-db isql -s 127.0.0.1 -port $Cfg['ALTIBASE_PORT'] -u sys -p MANAGER }
+        'repl1' { Dsrv exec (Get-TtyOpt) avt-repl1 isql -s 127.0.0.1 -port $Cfg['REPL_MASTER_PORT'] -u sys -p MANAGER }
+        'repl2' { Dstb exec (Get-TtyOpt) avt-repl2 isql -s 127.0.0.1 -port $Cfg['REPL_STANDBY_PORT'] -u sys -p MANAGER }
         default { Die 'sql <db|repl1|repl2>' }
     }
 }
