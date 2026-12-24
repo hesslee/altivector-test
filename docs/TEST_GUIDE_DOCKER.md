@@ -1,13 +1,13 @@
 # Docker 로 테스트하기
 
 altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이너로 띄워서 5개 평가지표를 측정하는 방법입니다.
-명령을 입력하는 장비는 Windows 또는 Ubuntu 어느 쪽이든 되고, 컨테이너 안은 항상 Ubuntu 22.04 입니다.
+명령을 입력하는 장비는 Windows 또는 Linux(Ubuntu, Rocky Linux) 어느 쪽이든 되고, 컨테이너 안은 장비의 OS 와 관계없이 항상 Ubuntu 22.04 입니다.
 
 > 명령 표기
-> - **Ubuntu** : `./avtest.sh <명령>`
+> - **Linux (Ubuntu, Rocky Linux)** : `./avtest.sh <명령>`
 > - **Windows PowerShell** : `.\avtest.cmd <명령>`
 >
-> 두 실행기는 기능이 같습니다. 아래 본문은 Ubuntu 기준으로 적고, Windows 에서는 `./avtest.sh` 를 `.\avtest.cmd` 로 바꿔 입력하면 됩니다.
+> 두 실행기는 기능이 같습니다. 아래 본문은 Linux 기준으로 적고, Windows 에서는 `./avtest.sh` 를 `.\avtest.cmd` 로 바꿔 입력하면 됩니다.
 
 ## 목차
 
@@ -65,7 +65,7 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 
 | 항목 | 조건 |
 |---|---|
-| OS | Linux (컨테이너는 Ubuntu 22.04) |
+| OS | Linux: Ubuntu 22.04 / 24.04 / 26.04 또는 Rocky Linux 9 (컨테이너는 장비 OS 와 관계없이 Ubuntu 22.04) |
 | CPU | 16 core (Intel Xeon Platinum 8375C 2.90GHz 급) |
 | 메모리 | 64 GB |
 | 디스크 | SSD, 여유 공간 60 GB 이상 (데이터셋 약 4 GB + DB 데이터 + 이미지) |
@@ -77,15 +77,15 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 
 ### 2.2 소프트웨어 — 필요한 것과 버전
 
-| 항목 | Ubuntu | Windows | 어디에 필요한가 |
+| 항목 | Linux (Ubuntu, Rocky Linux) | Windows | 어디에 필요한가 |
 |---|---|---|---|
-| 운영체제 | Ubuntu 22.04 LTS 또는 24.04 LTS, x86_64 | Windows 10 22H2(빌드 19045) 이상 또는 Windows 11, 64비트(x86_64) | 모든 장비 |
+| 운영체제 | Ubuntu 22.04 / 24.04 / 26.04 LTS 또는 Rocky Linux 9, x86_64 | Windows 10 22H2(빌드 19045) 이상 또는 Windows 11, 64비트(x86_64) | 모든 장비 |
 | Docker | **Docker Engine 24.0 이상** | **Docker Desktop 4.22 이상** (Docker Engine 24.0 이상 포함), WSL 2 방식 | 컨테이너를 띄울 장비, 명령을 입력할 장비 |
 | Docker Compose | **Compose 플러그인 v2.20 이상** (`docker compose` 명령) | Docker Desktop 에 포함 | 명령을 입력할 장비 |
 | Docker buildx | buildx 플러그인 (`docker-buildx-plugin`) | Docker Desktop 에 포함 | 명령을 입력할 장비 (이미지 빌드) |
 | WSL 2 | 해당 없음 | 필요 (Docker Desktop 이 사용) | Windows 장비 |
 | git | 필요 | 필요 (Git for Windows) | 저장소를 받을 장비 |
-| ssh 클라이언트 | 구성 C 에서만 필요 (`openssh-client`) | 구성 C 에서만 필요 (Windows 에 기본 포함된 OpenSSH) | 명령을 입력할 장비 |
+| ssh 클라이언트 | 구성 C 에서만 필요 (Ubuntu `openssh-client`, Rocky Linux `openssh-clients`) | 구성 C 에서만 필요 (Windows 에 기본 포함된 OpenSSH) | 명령을 입력할 장비 |
 | 셸 | bash (기본 포함) | Windows PowerShell 5.1 (기본 포함) | 명령을 입력할 장비 |
 | 인터넷 접속 | Docker Hub, GitHub, PyPI, `assets.zilliz.com`(데이터셋) | 같음 | 컨테이너를 띄울 장비 |
 
@@ -94,9 +94,13 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 - Python, Altibase, VectorDBBench 는 모두 컨테이너 안에 들어 있으므로 장비에 따로 설치하지 않습니다.
 - 위의 최소 버전은 이 키트가 쓰는 기능을 기준으로 정한 값입니다. 실제 동작은 Docker Engine 29.8 / Compose 5.5 (Windows 11 Docker Desktop),
   Docker 29.10 / Compose 5.8 (Ubuntu 22.04, 24.04) 에서 확인했습니다. 가능하면 최신 버전을 설치하세요.
-- 공식 측정(서버와 클라이언트 모두 Linux)은 Ubuntu 장비에서 합니다. Windows 는 명령을 입력하는 장비로 쓰거나(구성 C), 소규모 동작 확인용으로 씁니다.
+  Rocky Linux 9.7 장비 2대(Docker 29.10 / Compose 5.8, 구성 C)에서도 전체 테스트를 확인했습니다.
+  Ubuntu 26.04 는 설치 스크립트가 Docker 29.10 / Compose 5.8 을 설치하는 것까지 확인했습니다.
+- 공식 측정(서버와 클라이언트 모두 Linux)은 Ubuntu 또는 Rocky Linux 장비에서 합니다. 어느 쪽이든 컨테이너 안은 같습니다. Windows 는 명령을 입력하는 장비로 쓰거나(구성 C), 소규모 동작 확인용으로 씁니다.
 
-### 2.3 Ubuntu 에 설치하기
+### 2.3 Linux 에 설치하기 (Ubuntu, Rocky Linux)
+
+**Ubuntu**
 
 저장소를 받으려면 git 이 먼저 있어야 합니다.
 
@@ -158,7 +162,61 @@ Ubuntu 기본 패키지(`docker.io`, `docker-compose` 등)가 이미 깔려 있�
 
 </details>
 
-설치 확인:
+**Rocky Linux**
+
+```bash
+sudo dnf install -y git
+```
+
+저장소를 받은 뒤 저장소 폴더에서 설치 스크립트를 실행합니다. Docker 공식 dnf 저장소에서 같은 것들을 설치합니다.
+
+```bash
+./tools/install_docker_rocky.sh
+```
+
+실행 후 **로그아웃했다가 다시 로그인**해야 `sudo` 없이 `docker` 를 쓸 수 있습니다.
+
+<details>
+<summary>스크립트를 쓰지 않고 직접 설치하는 명령 (스크립트가 하는 일과 같음)</summary>
+
+```bash
+sudo dnf install -y git ca-certificates
+```
+
+```bash
+sudo curl -fsSL https://download.docker.com/linux/centos/docker-ce.repo -o /etc/yum.repos.d/docker-ce.repo
+```
+
+```bash
+sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+```bash
+sudo systemctl enable --now docker
+```
+
+```bash
+sudo usermod -aG docker $USER
+```
+
+`podman-docker`, `runc` 등이 이미 깔려 있으면 충돌하므로 먼저 지웁니다: `sudo dnf remove -y podman-docker runc`
+
+</details>
+
+Rocky Linux 에서 알아 둘 것:
+
+- **컨테이너 안은 Ubuntu 22.04 그대로입니다.** 장비의 OS 만 Rocky Linux 이고, 이미지와 테스트 프로그램은 Ubuntu 장비에서와 같습니다.
+- **방화벽(firewalld)**: 설치 스크립트는 방화벽 설정을 바꾸지 않습니다. 다른 장비에서 이 장비의 컨테이너에 접속하지 못하면 포트를 열어 주세요.
+  `NETWORK_MODE=host` 에서는 컨테이너가 장비의 포트를 직접 쓰므로 반드시 열어야 합니다.
+  필요한 포트는 서버 장비의 `21121`, 이중화를 서버 2대로 할 때는 [4.5](#45-이중화-노드를-서버-2대에-나누기)의 포트입니다.
+
+  ```bash
+  sudo firewall-cmd --permanent --add-port=21121/tcp && sudo firewall-cmd --reload
+  ```
+
+- **SELinux**: 이 키트는 Docker 볼륨만 쓰고 장비의 폴더를 컨테이너에 직접 연결하지 않으므로 SELinux 설정을 바꿀 필요가 없습니다.
+
+설치 확인 (Ubuntu, Rocky Linux 공통):
 
 ```bash
 docker run --rm hello-world
@@ -281,14 +339,14 @@ Windows 의 Docker Desktop 은 가상 디스크 크기가 실제 드라이브보
 
 | 구분 | 내용 |
 |---|---|
-| 자동 설치 (Ubuntu) | `tools/install_docker_ubuntu.sh` 가 Docker Engine, Compose·buildx 플러그인, git, curl 을 설치 |
+| 자동 설치 (Linux) | `tools/install_docker_ubuntu.sh`(Ubuntu) 또는 `tools/install_docker_rocky.sh`(Rocky Linux)가 Docker Engine, Compose·buildx 플러그인, git 을 설치 |
 | 자동 설치 (컨테이너 안) | Python 3.11, VectorDBBench, ODBC 등은 `build` 명령이 이미지 안에 설치 |
 | 점검만 함 | `doctor` 가 버전·사양·디스크 여유 공간·인터넷 접속을 확인하고 해결 방법을 안내. 다른 명령들도 실행 전에 docker 명령과 Compose 플러그인이 있는지 확인 |
 | 직접 해야 함 (Windows) | WSL 2, Docker Desktop, git 설치 — 관리자 권한, 약관 동의, 재부팅이 필요해서 자동화하지 않았습니다. 위 2.4절의 명령을 사용합니다 |
 
 ## 3. 저장소 받기와 설정 파일 만들기
 
-**Ubuntu**
+**Linux (Ubuntu, Rocky Linux)**
 
 ```bash
 git clone https://github.com/hesslee/altivector-test.git

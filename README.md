@@ -3,9 +3,10 @@
 **altivector** (Altibase + VECTOR 자료형 + HNSW 벡터 인덱스)의 성능을 외부 심사기관이 직접 재현·검증할 수 있도록 만든 테스트 키트입니다.
 
 - 이 저장소를 `git clone` 한 뒤 명령 몇 개로 **전체 테스트 실행 → 종합 결과표 확인**까지 할 수 있습니다.
-- 명령을 실행하는 장비는 **Windows** 또는 **Ubuntu Linux** 둘 다 됩니다.
-- altivector 서버와 테스트 프로그램(VectorDBBench)은 항상 **Ubuntu Linux** 위에서 동작합니다
-  (Docker 컨테이너, 또는 Ubuntu 장비에 직접 설치).
+- 명령을 실행하는 장비는 **Windows** 또는 **Linux**(Ubuntu, Rocky Linux) 어느 쪽이든 됩니다.
+- altivector 서버와 테스트 프로그램(VectorDBBench)은 항상 **Linux** 위에서 동작합니다
+  (Ubuntu 22.04 기반 Docker 컨테이너, 또는 Ubuntu / Rocky Linux 장비에 직접 설치).
+  Docker 방식에서는 장비의 OS 가 Rocky Linux 여도 컨테이너 안은 Ubuntu 22.04 그대로입니다.
 - 테스트 프로그램은 공개 저장소 [hesslee/VectorDBBench](https://github.com/hesslee/VectorDBBench)
   ([zilliztech/VectorDBBench](https://github.com/zilliztech/VectorDBBench) 에 Altibase 를 추가한 것)를 수정 없이 그대로 사용합니다.
 
@@ -14,7 +15,7 @@
 | 문서 | 내용 |
 |---|---|
 | [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) | **Docker 로 테스트하기** (권장). 장비 배치 설정, 전체/개별 테스트, 결과와 원천자료 확인 방법 |
-| [docs/TEST_GUIDE_MANUAL.md](docs/TEST_GUIDE_MANUAL.md) | **Docker 없이 Ubuntu 에 직접 설치해서 테스트하기** |
+| [docs/TEST_GUIDE_MANUAL.md](docs/TEST_GUIDE_MANUAL.md) | **Docker 없이 Linux(Ubuntu, Rocky Linux)에 직접 설치해서 테스트하기** |
 | [docs/RESULTS_GUIDE.md](docs/RESULTS_GUIDE.md) | 결과표 읽는 법, 지표별 계산 방법, 원천자료 파일 설명, 직접 검증하는 방법 |
 
 ---
@@ -56,11 +57,11 @@
 
 먼저 Docker 와 git 이 설치되어 있어야 합니다.
 
-| | Ubuntu 22.04 / 24.04 (x86_64) | Windows 10 22H2 이상 / 11 (x86_64) |
-|---|---|---|
-| 필요 버전 | Docker Engine 24.0 이상, Compose 플러그인 v2.20 이상 | Docker Desktop 4.22 이상 (WSL 2 방식) |
-| 설치 | `sudo apt-get install -y git` 후 저장소의 `./tools/install_docker_ubuntu.sh` | 관리자 PowerShell: `wsl --install --no-distribution`, `winget install -e --id Docker.DockerDesktop`, `winget install -e --id Git.Git` |
-| 점검 | `./avtest.sh doctor` | `.\avtest.cmd doctor` |
+| | Ubuntu 22.04 / 24.04 / 26.04 (x86_64) | Rocky Linux 9 (x86_64) | Windows 10 22H2 이상 / 11 (x86_64) |
+|---|---|---|---|
+| 필요 버전 | Docker Engine 24.0 이상, Compose 플러그인 v2.20 이상 | 같음 | Docker Desktop 4.22 이상 (WSL 2 방식) |
+| 설치 | `sudo apt-get install -y git` 후 저장소의 `./tools/install_docker_ubuntu.sh` | `sudo dnf install -y git` 후 저장소의 `./tools/install_docker_rocky.sh` | 관리자 PowerShell: `wsl --install --no-distribution`, `winget install -e --id Docker.DockerDesktop`, `winget install -e --id Git.Git` |
+| 점검 | `./avtest.sh doctor` | `./avtest.sh doctor` | `.\avtest.cmd doctor` |
 
 자세한 준비 사항과 장비 2대 구성은 [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) 를 보세요.
 
@@ -76,7 +77,7 @@ Copy-Item config\test.env.example config\test.env
 .\avtest.cmd test all
 ```
 
-### Ubuntu Linux
+### Linux (Ubuntu, Rocky Linux)
 
 ```bash
 git clone https://github.com/hesslee/altivector-test.git
@@ -117,7 +118,8 @@ bench/                                컨테이너 안(또는 수동 설치 장�
   run_repl.py                           지표 4,5
   make_report.py                        종합 결과표 생성
 tools/install_docker_ubuntu.sh        Ubuntu 에 Docker Engine + Compose 플러그인 + git 설치
-manual/                               Docker 없이 Ubuntu 에 직접 설치할 때 쓰는 스크립트
+tools/install_docker_rocky.sh         Rocky Linux 에 같은 것을 설치
+manual/                               Docker 없이 Linux 장비에 직접 설치할 때 쓰는 스크립트
 docs/                                 사용자 가이드
 ```
 

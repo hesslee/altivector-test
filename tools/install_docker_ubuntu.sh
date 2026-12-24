@@ -15,11 +15,12 @@ say() { echo; echo "==> $*"; }
 [ "$(uname -s)" = "Linux" ] || die "Linux(Ubuntu) 에서만 사용합니다. Windows 는 Docker Desktop 을 설치하세요: winget install -e --id Docker.DockerDesktop"
 [ -r /etc/os-release ] || die "/etc/os-release 를 읽을 수 없습니다."
 . /etc/os-release
+case " ${ID:-} ${ID_LIKE:-} " in *" rhel "*|*" rocky "*|*" centos "*) die "Rocky Linux(RHEL 계열)에서는 ./tools/install_docker_rocky.sh 를 쓰세요." ;; esac
 [ "${ID:-}" = "ubuntu" ] || die "Ubuntu 전용 스크립트입니다 (현재: ${PRETTY_NAME:-알 수 없음}). 다른 배포판은 https://docs.docker.com/engine/install/ 를 따르세요."
 case "$(uname -m)" in x86_64) ;; *) die "x86_64 장비가 필요합니다 (현재: $(uname -m))." ;; esac
 case "${VERSION_ID:-}" in
-    22.04|24.04) ;;
-    *) echo "주의: 확인된 버전은 Ubuntu 22.04 / 24.04 입니다 (현재: ${VERSION_ID:-알 수 없음}). 계속 진행합니다." ;;
+    22.04|24.04|26.04) ;;
+    *) echo "주의: 확인된 버전은 Ubuntu 22.04 / 24.04 / 26.04 입니다 (현재: ${VERSION_ID:-알 수 없음}). 계속 진행합니다." ;;
 esac
 
 SUDO="sudo"
@@ -70,6 +71,7 @@ fi
 
 need_relogin=0
 if [ "$(id -u)" != "0" ]; then
+    USER="${USER:-$(id -un)}"
     if ! id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
         say "사용자 $USER 를 docker 그룹에 추가"
         $SUDO usermod -aG docker "$USER"

@@ -1,6 +1,6 @@
-# Docker 없이 Ubuntu 에 직접 설치해서 테스트하기
+# Docker 없이 Linux 에 직접 설치해서 테스트하기
 
-Docker 를 쓰지 않고 Ubuntu 장비에 altivector(Altibase) 와 VectorDBBench 를 직접 설치해서 테스트하는 방법입니다.
+Docker 를 쓰지 않고 Linux 장비(Ubuntu, Rocky Linux)에 altivector(Altibase) 와 VectorDBBench 를 직접 설치해서 테스트하는 방법입니다.
 테스트 스크립트(`bench/`)는 Docker 방식과 **같은 것**을 쓰므로 결과 형식과 종합 결과표도 같습니다.
 
 ## 목차
@@ -76,17 +76,18 @@ REPL_STANDBY_ADDR=192.168.0.13
 
 ## 2. 준비 사항
 
-- Ubuntu 22.04 LTS (x86_64). Ubuntu 24.04 에서도 동작합니다.
+- Ubuntu 22.04 / 24.04 / 26.04 LTS 또는 Rocky Linux 9 (x86_64)
 - `sudo` 권한 (운영체제 패키지 설치 때 한 번만 필요)
-- 미리 설치되어 있어야 하는 것은 저장소를 받기 위한 git 뿐입니다: `sudo apt-get update && sudo apt-get install -y git`
+- 미리 설치되어 있어야 하는 것은 저장소를 받기 위한 git 뿐입니다: `sudo apt-get update && sudo apt-get install -y git` (Rocky Linux: `sudo dnf install -y git`)
   나머지(curl, unixodbc, Python 3.11, VectorDBBench 등)는 `manual/01_prereq.sh` ~ `04_install_vectordbbench.sh` 가 설치합니다.
-  `01_prereq.sh` 는 시작할 때 Linux / x86_64 / apt / sudo 여부를 확인하고, 맞지 않으면 중단합니다.
+  `01_prereq.sh` 는 시작할 때 Linux / x86_64 / apt 또는 dnf / sudo 여부를 확인하고, 맞지 않으면 중단합니다.
 - 인터넷 접속: GitHub, PyPI, `astral.sh`(Python 설치 도구 uv), `assets.zilliz.com`(데이터셋)
 - 공식 측정 조건: 16 core / 64 GB / SSD, 장비 2대 (동일 사양). 테스트에 따라 두 장비의 역할이 달라집니다.
   - 검색·스트리밍 (지표 1, 2, 3): 서버 1대 + 클라이언트 1대
   - 이중화 (지표 4, 5): 이중화 마스터 서버 1대 + 이중화 대기 서버 1대. 클라이언트 장비는 필요 없음
     ([이중화 노드를 서버 2대에 나누는 구성](#이중화-노드를-서버-2대에-나누는-구성))
 - 서버 장비 방화벽에서 TCP 21121 을 클라이언트 장비에 열어 둘 것 (이중화를 서버 2대로 할 때의 포트는 위 구성 설명 참고)
+  Rocky Linux 는 방화벽(firewalld)이 기본으로 켜져 있습니다: `sudo firewall-cmd --permanent --add-port=21121/tcp && sudo firewall-cmd --reload`
 
 ### Altibase 패키지를 구하는 방법
 

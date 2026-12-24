@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# altivector-test 실행기 (Linux / Ubuntu, Windows 의 Git Bash)
+# altivector-test 실행기 (Linux: Ubuntu / Rocky Linux, Windows 의 Git Bash)
 #   Windows PowerShell 에서는 같은 기능의 avtest.ps1 을 사용한다.
 #
 # 사용법: ./avtest.sh <명령> [인자]
@@ -367,7 +367,7 @@ doctor_engine() {
     v="$($d version --format '{{.Server.Version}}' 2>/dev/null)"
     if [ -z "$v" ]; then
         d_bad "Docker 엔진에 접속할 수 없습니다. Docker 가 실행 중인지 확인하세요."
-        echo "         (Ubuntu) sudo systemctl start docker / docker 그룹에 속해 있는지: id -nG"
+        echo "         (Linux) sudo systemctl start docker / docker 그룹에 속해 있는지: id -nG"
         echo "         (Windows) Docker Desktop 을 실행해 두었는지"
         echo "         (원격) ssh 로 비밀번호 없이 접속되는지: ssh 계정@주소 docker version"
         return
@@ -472,7 +472,8 @@ cmd_doctor() {
     echo
     if [ "$DOC_FAIL" -gt 0 ]; then
         echo "점검 결과: 실패 $DOC_FAIL 건, 주의 $DOC_WARN 건 — [실패] 항목을 해결한 뒤 다시 실행하세요."
-        echo "  Ubuntu 에 Docker 설치:  ./tools/install_docker_ubuntu.sh"
+        echo "  Ubuntu 에 Docker 설치:       ./tools/install_docker_ubuntu.sh"
+        echo "  Rocky Linux 에 Docker 설치:  ./tools/install_docker_rocky.sh"
         echo "  자세한 내용:            docs/TEST_GUIDE_DOCKER.md 2장"
         return 1
     fi
@@ -487,7 +488,8 @@ case "$cmd" in
     help|-h|--help) usage; exit 0 ;;
 esac
 command -v docker >/dev/null 2>&1 || die "docker 명령을 찾을 수 없습니다. Docker 를 먼저 설치하세요.
-      Ubuntu:  ./tools/install_docker_ubuntu.sh      (자세한 내용: docs/TEST_GUIDE_DOCKER.md 2장)"
+      Ubuntu:       ./tools/install_docker_ubuntu.sh
+      Rocky Linux:  ./tools/install_docker_rocky.sh      (자세한 내용: docs/TEST_GUIDE_DOCKER.md 2장)"
 if [ "$cmd" = "doctor" ]; then
     if [ -f "$CONF" ]; then load_config
     else SERVER_DOCKER_HOST=""; CLIENT_DOCKER_HOST=""; STANDBY_DOCKER_HOST=""; REPL_STANDBY_ADDR=""; NETWORK_MODE="bridge"; LOCAL_ROLE="all"; fi
