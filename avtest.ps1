@@ -190,11 +190,17 @@ function Up-Db {
     Csrv up -d --wait db
     if ($LASTEXITCODE -ne 0) { Die 'avt-db 기동 실패  (.\avtest.cmd logs db 로 확인)' }
 }
+# 대기 노드를 다른 장비로 옮긴 뒤(REPL_STANDBY_ADDR 를 새로 적은 뒤) 서버 장비에 남은 예전 avt-repl2 를 지운다
+function Remove-StaleRepl2 {
+    if ((Test-HasServer) -and (Test-StandbyElsewhere)) { Dsrv rm -f avt-repl2 *> $null }
+}
+
 function Up-Standby {
     if (-not (Test-HasStandby)) {
         Write-Host "(LOCAL_ROLE=$($Cfg['LOCAL_ROLE']): 대기 노드 컨테이너(avt-repl2)는 대기 서버 장비에서 이미 기동되어 있어야 합니다)"
         return
     }
+    Remove-StaleRepl2
     if (Test-StandbyElsewhere) { Say '이중화 대기 노드 기동 (대기 서버 장비, 준비될 때까지 대기)' }
     else { Say '이중화 대기 노드 기동 (서버 장비, 준비될 때까지 대기)' }
     Cstb up -d --wait repl2
@@ -351,6 +357,7 @@ function Cmd-Down {
     if (Test-HasStandby) { Cstb stop repl2 *> $null; Cstb rm -f repl2 *> $null }
     # 이전 버전의 이중화 컨테이너(avt-repl)가 남아 있으면 함께 지운다
     if (Test-HasServer) { Dsrv rm -f avt-repl *> $null }
+    Remove-StaleRepl2
 }
 
 function Cmd-Clean([string]$opt) {
