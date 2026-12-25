@@ -639,12 +639,12 @@ STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 
 (위 숫자는 표의 모양을 보여 주기 위한 예시이며 실제 측정값이 아닙니다.)
 
-### 소요 시간 (공식 조건: Cohere 1M, 10회 반복, 16 core / 64 GB 기준 대략값)
+### 소요 시간 (공식 조건: Cohere 100만 건, 10회 반복. 대략값)
 
 | 테스트 | 대략 소요 시간 | 설명 |
 |---|---|---|
-| `search` | 2 ~ 4 시간 | 최초 1회 데이터셋 내려받기(약 3 GB) + 100만 건 적재 + 인덱스 생성, 이후 검색 10회 (회차당 약 5~10분) |
-| `streaming` | 7 ~ 10 시간 | 회차마다 100만 건을 초당 500 row 로 삽입 (약 34분) + 측정. 10회 |
+| `search` | 30분 ~ 1시간 | 최초 1회 데이터셋 내려받기(약 3 GB) + 100만 건 적재 + 인덱스 생성, 이후 검색 10회 |
+| `streaming` | 3시간 ~ 3시간 30분 | 회차마다 90만 건 적재 + 인덱스 생성(약 14분), 이어서 10만 건을 초당 500 row 로 삽입(200초)하며 측정. 10회 |
 | `repl-lag` | 1 ~ 2 분 | |
 | `repl-sync` | 10 ~ 30 분 | 회차마다 삽입 → kill → 재기동 → 비교 |
 
@@ -678,11 +678,13 @@ SEARCH_CASE_TYPE=Performance1536D50K
 SEARCH_NUM_CONCURRENCY=1,5
 SEARCH_CONCURRENCY_DURATION=10
 STREAM_DATASET=OpenAISmall
+STREAM_PRELOAD_ROWS=0
 STREAM_INSERT_RATE=100
 STREAM_REPEAT=1
 ```
 
-(`STREAM_INSERT_RATE=100`: 5만 건짜리 작은 데이터셋을 초당 500 row 로 넣으면 100초 만에 끝나서 측정 단계 사이에
+(`STREAM_PRELOAD_ROWS=0`: 작은 데이터셋에서는 먼저 적재해 두는 단계 없이 빈 테이블에 전체를 삽입합니다.
+`STREAM_INSERT_RATE=100`: 5만 건짜리 작은 데이터셋을 초당 500 row 로 넣으면 100초 만에 끝나서 측정 단계 사이에
 동시 검색을 돌릴 시간이 모자랍니다. 그래서 동작 확인 때만 삽입 속도를 낮춥니다.)
 
 ```bash
@@ -758,8 +760,17 @@ STREAM_REPEAT=1
 ./avtest.sh test streaming
 ```
 
-- 하는 일: VectorDBBench 의 스트리밍 케이스(`StreamingPerformanceCase`)를 실행합니다. 빈 테이블에 초당 500 row 를
-  계속 삽입하면서, 전체의 50 %, 80 % 가 들어간 시점에 동시 검색 QPS 를 잽니다. 10회 반복합니다.
+- 하는 일: VectorDBBench 의 스트리밍 케이스(`StreamingPerformanceCase`)를 실행합니다. 회차마다
+  1. Cohere 100만 건 가운데 앞쪽 90만 건을 속도 제한 없이 적재하고 HNSW 인덱스를 만듭니다 (`STREAM_PRELOAD_ROWS=900000`)
+  2. 나머지 10만 건을 초당 500 row 로 계속 삽입합니다 (200초)
+  3. 그 10만 건의 50 %, 80 % 가 들어간 시점, 즉 테이블에 95만 건, 98만 건이 있는 시점에 삽입을 계속하면서 동시 검색 QPS 를 잽니다
+  4. 다 넣은 뒤(100만 건) 한 번 더 잽니다 (참고값)
+
+  이를 10회 반복합니다.
+- 먼저 적재해 두는 이유: VectorDBBench 의 스트리밍 케이스는 원래 빈 테이블에 데이터셋 전체를 정해진 속도로 넣습니다.
+  100만 건을 그렇게 넣으면 회차마다 삽입에만 약 34분이 걸리고, 측정도 50만 건·80만 건 시점에서 하게 됩니다.
+  90만 건을 먼저 적재하면 100만 건에 가까운 상태에서 "초당 500 row 삽입 중"의 검색 성능을 잴 수 있습니다.
+  `STREAM_PRELOAD_ROWS=0` 으로 두면 원래 방식으로 동작합니다.
 - 화면 마지막 요약:
 
   ```
@@ -767,17 +778,18 @@ STREAM_REPEAT=1
   ```
 
   `50%`, `80%` 가 삽입이 진행되는 중의 값이고, `100%` 는 삽입이 끝난 뒤의 참고값입니다.
+  비율은 초당 500 row 로 삽입하는 10만 건에 대한 것입니다 (먼저 적재한 90만 건은 세지 않음).
 - 원천자료 (`results/streaming/`)
 
   | 파일 | 내용 |
   |---|---|
   | `summary.json` | 회차별·단계별 QPS 와 평균 |
-  | `run_NN/command.txt` | 그 회차에 실제로 실행한 VectorDBBench 명령 (데이터셋, 삽입 속도, 측정 시점, 인덱스 생성 시점이 옵션으로 보임) |
-  | `run_NN/console.log` | 화면 출력 전체. `Insert 50% done`, `max_qps=` 등 |
+  | `run_NN/command.txt` | 그 회차에 실제로 실행한 VectorDBBench 명령 (데이터셋, 사전 적재 건수, 삽입 속도, 측정 시점, 인덱스 생성 시점이 옵션으로 보임) |
+  | `run_NN/console.log` | 화면 출력 전체. `Preload insert done`, `Insert 50% done`, `max_qps=` 등 |
   | `run_NN/vdbbench_result/Altibase/result_*.json` | `st_search_stage_list`(측정 시점), `st_max_qps_list_list`(시점별 최대 QPS), `st_recall_list` |
 
 - 삽입 속도가 실제로 초당 500 row 였는지는 `console.log` 의 삽입 진행 로그와,
-  `summary.json` 의 `insert_duration_s`(실제 삽입 소요 시간)가 `ideal_insert_duration_s`(= 전체 row 수 ÷ 500)에
+  `summary.json` 의 `insert_duration_s`(실제 삽입 소요 시간)가 `ideal_insert_duration_s`(= 초당 삽입한 row 수 ÷ 500, 공식 조건에서 200초)에
   가까운지로 확인합니다.
 
 ### 8.3 지표 4 — Failover 후 정합성 (`repl-sync`)
@@ -971,11 +983,12 @@ isql 을 끝낼 때는 `quit;` 를 입력합니다.
 | `DB_MEM_MAX_DB_SIZE` | `20G` | 벤치마크 DB 의 메모리 DB 최대 크기 |
 | `SEARCH_CASE_TYPE` | `Performance768D1M` | Cohere Medium 1M, 768차원, cosine |
 | `SEARCH_RELOAD_EACH_RUN` | `0` | `1` 이면 매 회차 다시 적재·인덱스 생성 |
-| `STREAM_DATASET` | `CohereMedium` | 스트리밍 테스트 데이터셋 |
+| `STREAM_DATASET` | `CohereMedium` | 스트리밍 테스트 데이터셋 (Cohere 100만 건, 768차원) |
+| `STREAM_PRELOAD_ROWS` | `900000` | 속도 제한 없이 먼저 적재해 둘 row 수. 나머지를 초당 삽입하면서 측정. `0` 이면 빈 테이블에 전체를 삽입 (VectorDBBench 의 `--streaming-preload-rows`) |
 | `STREAM_INSERT_RATE` | `500` | 초당 삽입 row 수 |
-| `STREAM_SEARCH_STAGES` | `0.5,0.8` | QPS 를 재는 시점 (삽입 진행률) |
+| `STREAM_SEARCH_STAGES` | `0.5,0.8` | QPS 를 재는 시점 (초당 삽입하는 row 의 진행률) |
 | `STREAM_CONCURRENCIES` | `5,10` | 동시 검색 접속 수. QPS 는 이 중 최댓값 |
-| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 테이블에 HNSW 인덱스를 만들어 둠 (VectorDBBench 의 `--create-index-before-load`) |
+| `STREAM_PRECREATE_INDEX` | `1` | (`STREAM_PRELOAD_ROWS=0` 일 때만) 삽입 전에 빈 테이블에 HNSW 인덱스를 만들어 둠 (VectorDBBench 의 `--create-index-before-load`) |
 | `REPL_LAG_ROWS` | `1000` | 회차당 삽입 row 수 |
 | `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` | 삽입 스레드 수 × 스레드당 초당 row 수 = 초당 500 row |
 | `TARGET_*` | | 합격 기준 (목표치) |

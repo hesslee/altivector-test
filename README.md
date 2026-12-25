@@ -45,7 +45,7 @@
 | 순번 | 평가지표 | 테스트 이름 | 실행하는 테스트 프로그램 | 실행 장비 |
 |---|---|---|---|---|
 | 1, 2 | 검색 응답 속도, 검색 정확도 | `search` | VectorDBBench `vectordbbench altibasehnsw --case-type Performance768D1M --k 10` | 클라이언트 → 서버 |
-| 3 | 스트리밍 검색 처리량 | `streaming` | VectorDBBench `vectordbbench altibasehnsw --case-type StreamingPerformanceCase` (초당 500 row 삽입) | 클라이언트 → 서버 |
+| 3 | 스트리밍 검색 처리량 | `streaming` | VectorDBBench `vectordbbench altibasehnsw --case-type StreamingPerformanceCase --streaming-preload-rows 900000` (90만 건 적재 후 초당 500 row 삽입) | 클라이언트 → 서버 |
 | 4 | Failover 후 정합성 | `repl-sync` | VectorDBBench `tests/altibase_failback_sync.py` | 서버 |
 | 5 | 복제 지연 시간 | `repl-lag` | VectorDBBench `tests/altibase_async_repl_timing.py` | 서버 |
 
@@ -103,7 +103,7 @@ results/
 
 개별 테스트만 실행하려면 `test search`, `test streaming`, `test repl-sync`, `test repl-lag` 를 사용합니다.
 
-> 전체 테스트는 공식 조건(Cohere 1M, 10회 반복)에서 **여러 시간**이 걸립니다.
+> 전체 테스트는 공식 조건(Cohere 100만 건, 10회 반복)에서 **4~5시간**이 걸립니다.
 > 동작만 빨리 확인하려면 [docs/TEST_GUIDE_DOCKER.md 의 "빠른 동작 확인"](docs/TEST_GUIDE_DOCKER.md#7-빠른-동작-확인-소규모-설정) 을 참고하세요.
 
 ## 5. 저장소 구성

@@ -2,6 +2,7 @@
 config/test.env
 # 테스트 결과, 작업 디렉터리, 추출한 패키지
 results/
+results.*/
 work/
 dist/
 __pycache__/

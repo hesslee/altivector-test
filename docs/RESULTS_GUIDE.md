@@ -98,7 +98,7 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 
 | 항목 | 내용 |
 |---|---|
-| 측정 방법 | VectorDBBench 의 `StreamingPerformanceCase`. 별도 프로세스가 초당 500 row 를 일정한 속도로 계속 삽입하는 동안, 전체의 50 %, 80 % 가 삽입된 시점마다 동시 접속 5개, 10개로 각각 검색을 수행하여 QPS 를 측정 |
+| 측정 방법 | VectorDBBench 의 `StreamingPerformanceCase`. Cohere 100만 건 가운데 90만 건을 먼저 적재하고 인덱스를 만든 뒤, 별도 프로세스가 나머지 10만 건을 초당 500 row 의 일정한 속도로 계속 삽입하는 동안, 그 10만 건의 50 %, 80 % 가 삽입된 시점(테이블에 95만 건, 98만 건)마다 동시 접속 5개, 10개로 각각 검색을 수행하여 QPS 를 측정 |
 | 단계 값 | 그 시점의 동시 접속 수별 QPS 가운데 최댓값 — `result_*.json` 의 `st_max_qps_list_list[i]` (`st_search_stage_list[i]` 가 50, 80 인 항목) |
 | 결과표 값 | 단계(50 %, 80 %)별로 10회 평균을 내고, **그중 낮은 쪽** |
 | 합격 기준 | 306 QPS 이상 |
@@ -107,8 +107,10 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 삽입이 실제로 계속되고 있었는지 확인하는 방법:
 
 - `console.log` 에서 `Insert 50% done`, `Insert 80% done` 줄과 그 직후의 검색 시작 로그의 시각
-- `summary.json` 의 `insert_duration_s`(실제 삽입 소요 시간) ≈ `ideal_insert_duration_s`(전체 row 수 ÷ 500).
-  Cohere 1M 이면 2,000초
+- `summary.json` 의 `insert_duration_s`(초당 삽입 구간의 실제 소요 시간) ≈ `ideal_insert_duration_s`(초당 삽입한 row 수 ÷ 500).
+  10만 건이면 200초
+- 먼저 적재한 건수와 소요 시간: `summary.json` 의 `preload_rows`, `preload_insert_duration_s`, `preload_optimize_duration_s`
+  (`console.log` 의 `Preload insert done`, `Preload optimize done` 줄)
 
 **실행하는 명령**
 
@@ -118,8 +120,17 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 vectordbbench altibasehnsw --case-type StreamingPerformanceCase
     --dataset-with-size-type "Medium Cohere (768dim, 1M)"
     --streaming-insert-rate 500 --streaming-search-stages 0.5,0.8 --streaming-concurrencies 5,10
-    --create-index-before-load ...
+    --streaming-preload-rows 900000 --skip-create-index-before-load --create-index-after-load ...
 ```
+
+`--streaming-preload-rows 900000` 은 데이터셋의 **앞쪽 90만 건을 속도 제한 없이 먼저 적재하고, 초당 삽입을 시작하기 전에
+인덱스를 만들라**는 옵션입니다. 나머지 10만 건만 `--streaming-insert-rate` 의 속도로 삽입되고, `--streaming-search-stages` 는
+그 10만 건에 대한 비율입니다. 삽입이 모두 끝나면 테이블은 Cohere 100만 건 데이터셋과 같은 상태가 됩니다.
+`console.log` 에서 `Preload insert done`, `creating HNSW index`, `Preload optimize done` 줄이 차례로 나온 뒤에
+초당 삽입이 시작되는 것을 볼 수 있습니다.
+
+`STREAM_PRELOAD_ROWS=0` 으로 두면 이 옵션 없이 VectorDBBench 의 원래 방식(빈 테이블에 데이터셋 전체를 삽입)으로 실행하며,
+이때는 아래의 `--create-index-before-load` 를 씁니다.
 
 `--create-index-before-load` 는 테이블을 만든 직후, 삽입을 시작하기 전에 **빈 테이블에 HNSW 인덱스를 먼저 만들라**는 옵션입니다
 (pgvector 등 다른 DB 클라이언트에도 같은 이름의 옵션이 있습니다). 이후 삽입되는 row 는 삽입과 동시에 인덱스에 반영되므로,

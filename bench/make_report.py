@@ -179,7 +179,15 @@ def build():
         p = stream["params"]
         md.append(f"- 데이터셋: `{p['dataset_with_size_type']}`, 삽입 속도: 초당 {p['insert_rate']} row, "
                   f"측정 시점: {p['search_stages']}, 동시 검색 접속 수: {p['concurrencies']}, k={p['k']}")
-        md.append(f"- 삽입 전 빈 인덱스 생성: {'예' if p.get('precreate_index') else '아니오'}")
+        pre = p.get("preload_rows") or 0
+        if pre > 0:
+            total = p.get("dataset_rows")
+            rest = f"{total - pre:,}건" if total else "나머지"
+            md.append(f"- 사전 적재: 앞쪽 {pre:,}건을 속도 제한 없이 적재하고 HNSW 인덱스를 만든 뒤, "
+                      f"{rest}을 초당 {p['insert_rate']} row 로 삽입하면서 측정. 측정 시점은 이 {rest}에 대한 비율")
+        else:
+            md.append(f"- 사전 적재: 없음 (빈 테이블에 데이터셋 전체를 삽입). "
+                      f"삽입 전 빈 인덱스 생성: {'예' if p.get('precreate_index') else '아니오'}")
         md.append(f"- 측정 시각: {stream['time']}\n")
         stage_ids = [s["stage"] for s in stream["stage_averages"]]
 

@@ -2,8 +2,11 @@
 """지표 3(스트리밍 벡터 검색 처리량) 측정.
 
 VectorDBBench 의 StreamingPerformanceCase 를 표준 명령(vectordbbench altibasehnsw)으로 실행한다.
-초당 STREAM_INSERT_RATE row 를 계속 삽입하면서, 전체의 STREAM_SEARCH_STAGES 비율만큼
+데이터셋의 앞쪽 STREAM_PRELOAD_ROWS 건을 속도 제한 없이 먼저 적재하고 인덱스를 만든 뒤,
+나머지를 초당 STREAM_INSERT_RATE row 로 계속 삽입하면서, 그 나머지의 STREAM_SEARCH_STAGES 비율만큼
 삽입된 시점마다 동시 검색 QPS 를 측정한다. 이를 REPEAT 회 반복한다.
+(공식 조건: Cohere 100만 건 가운데 90만 건을 먼저 적재하고 마지막 10만 건을 초당 500 row 로 삽입.
+ STREAM_PRELOAD_ROWS=0 이면 VectorDBBench 의 원래 방식대로 빈 테이블에 데이터셋 전체를 삽입한다.)
 
 데이터셋, 삽입 속도, 측정 시점, 동시 접속 수, 인덱스 생성 시점은 모두 VectorDBBench 의 명령행 옵션으로 넘긴다.
 이 스크립트는 명령을 반복 실행하고 결과 파일을 모아 정리할 뿐, VectorDBBench 의 동작을 바꾸지 않는다.
@@ -29,12 +32,26 @@ DATASETS = {
     "OpenAIMedium": "Medium OpenAI (1536dim, 500K)",
     "OpenAILarge": "Large OpenAI (1536dim, 5M)",
 }
+# 데이터셋의 row 수 (STREAM_PRELOAD_ROWS 검사용)
+DATASET_ROWS = {
+    "CohereSmall": 100_000, "CohereMedium": 1_000_000, "CohereLarge": 10_000_000,
+    "OpenAISmall": 50_000, "OpenAIMedium": 500_000, "OpenAILarge": 5_000_000,
+}
 
 
 def stream_case_config():
     name = c.env("STREAM_DATASET", "CohereMedium")
+    preload = c.env_int("STREAM_PRELOAD_ROWS", 900000)
+    total = DATASET_ROWS.get(name)
+    if preload < 0 or preload % 100 != 0 or (total is not None and preload >= total):
+        sys.exit(f"[streaming] STREAM_PRELOAD_ROWS={preload} 가 맞지 않습니다. 0 이상이고 100 의 배수이며 "
+                 f"데이터셋({name}"
+                 + (f", {total:,} 건" if total else "") + ")의 건수보다 작아야 합니다.\n"
+                 "            작은 데이터셋으로 동작만 확인할 때는 STREAM_PRELOAD_ROWS=0 으로 두세요.")
     return {
         "dataset_with_size_type": DATASETS.get(name, name),
+        "dataset_rows": total,
+        "preload_rows": preload,
         "insert_rate": c.env_int("STREAM_INSERT_RATE", 500),
         "search_stages": [float(x) for x in c.env("STREAM_SEARCH_STAGES", "0.5,0.8").split(",") if x.strip()],
         "concurrencies": [int(x) for x in c.env("STREAM_CONCURRENCIES", "5,10").split(",") if x.strip()],
@@ -60,8 +77,6 @@ def build_cmd(run_no):
         "--streaming-concurrencies", ",".join(str(x) for x in cfg["concurrencies"]),
         "--streaming-optimize-after-write" if cfg["optimize_after_write"] else "--skip-streaming-optimize-after-write",
         "--streaming-read-dur-after-write", str(cfg["read_dur_after_write"]),
-        # 삽입 전에 빈 테이블에 HNSW 인덱스를 만든다 (삽입 중의 검색이 인덱스를 쓰도록)
-        "--create-index-before-load" if precreate_index() else "--skip-create-index-before-load",
         "--k", c.env("K", "10"),
         "--m", c.env("HNSW_M", "16"),
         "--ef-construction", c.env("HNSW_EF_CONSTRUCTION", "200"),
@@ -69,6 +84,13 @@ def build_cmd(run_no):
         "--db-label", "altivector",
         "--task-label", f"streaming_run_{run_no:02d}",
     ]
+    if cfg["preload_rows"] > 0:
+        # 앞쪽 row 를 속도 제한 없이 적재하고, 그 직후(초당 삽입을 시작하기 전)에 HNSW 인덱스를 만든다
+        cmd += ["--streaming-preload-rows", str(cfg["preload_rows"]),
+                "--skip-create-index-before-load", "--create-index-after-load"]
+    else:
+        # 삽입 전에 빈 테이블에 HNSW 인덱스를 만든다 (삽입 중의 검색이 인덱스를 쓰도록)
+        cmd += ["--create-index-before-load" if precreate_index() else "--skip-create-index-before-load"]
     if c.env("HNSW_PARALLEL"):
         cmd += ["--parallel", c.env("HNSW_PARALLEL")]
     if c.env("DB_TABLESPACE"):
@@ -79,10 +101,11 @@ def build_cmd(run_no):
 def check_vdbbench_version():
     """스트리밍 옵션이 있는 VectorDBBench 인지 확인한다 (없으면 옛 버전)."""
     path = os.path.join(c.vdbbench_dir(), "vectordb_bench", "cli", "cli.py")
+    need = "--streaming-preload-rows" if stream_case_config()["preload_rows"] > 0 else "--streaming-insert-rate"
     with open(path, encoding="utf-8") as f:
-        if "--streaming-insert-rate" in f.read():
+        if need in f.read():
             return
-    sys.exit("[streaming] 설치된 VectorDBBench 가 옛 버전입니다 (--streaming-insert-rate 옵션 없음).\n"
+    sys.exit(f"[streaming] 설치된 VectorDBBench 가 옛 버전입니다 ({need} 옵션 없음).\n"
              "            Docker: 벤치 이미지를 다시 빌드하세요 (avtest build).\n"
              "            수동 설치: ./manual/04_install_vectordbbench.sh 를 다시 실행하세요.")
 
@@ -124,6 +147,9 @@ def parse_run(run_no, run_dir, rc):
         })
     out["stages"] = stages
     out["insert_duration_s"] = m.get("insert_duration")
+    out["preload_rows"] = m.get("st_preload_rows", 0)
+    out["preload_insert_duration_s"] = m.get("st_preload_insert_duration")
+    out["preload_optimize_duration_s"] = m.get("st_preload_optimize_duration")
     out["ideal_insert_duration_s"] = m.get("st_ideal_insert_duration")
     during = [s for s in stages if s["stage"] < 100]
     out["ok"] = out["label"] == ":)" and bool(during) and all((s["max_qps"] or 0) > 0 for s in during)
@@ -167,8 +193,9 @@ def main():
     n = c.repeat("STREAM_REPEAT")
     d = c.fresh_test_dir("streaming")
     cfg = stream_case_config()
+    pre = f"{cfg['preload_rows']:,}건 사전 적재 후 " if cfg["preload_rows"] > 0 else ""
     c.banner(f"지표 3: 스트리밍 검색 처리량  ({cfg['dataset_with_size_type']}, "
-             f"{cfg['insert_rate']} row/s 삽입, {n}회 반복)")
+             f"{pre}{cfg['insert_rate']} row/s 삽입, {n}회 반복)")
     runs = []
     for i in range(1, n + 1):
         run_dir = os.path.join(d, f"run_{i:02d}")
