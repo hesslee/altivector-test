@@ -1,22 +1,22 @@
 # 관리자(hesslee) 가 직접 해야 하는 작업
 
 이 문서는 **심사기관용이 아니라 저장소 관리자용**입니다.
-테스트 키트 자체는 만들어져 있고 로컬에서 동작을 확인했지만, 아래 작업은 계정 권한·공개 여부 결정이 필요해서 직접 해야 합니다.
+테스트 키트는 만들어져 있고 실제 장비에서 동작을 확인했습니다. 아래는 계정 권한이나 결정이 필요해서 직접 해야 하는 작업입니다.
 
-- 위에서부터 순서대로 진행하면 됩니다.
+- 상태는 2026-12-27 기준입니다. **남은 일은 2, 5, 6단계와 1.7절**입니다.
 - 명령은 한 줄씩 복사해서 실행하면 되도록 적었습니다. `PowerShell` 이라고 적힌 것은 Windows PowerShell 에서 실행합니다.
 - 끝난 항목은 `[ ]` 를 `[x]` 로 바꿔 가며 표시하세요.
 
-| 단계 | 작업 | 필수 여부 |
-|---|---|---|
-| [1](#1-altivector-docker-이미지를-docker-hub-에-올리기) | altivector Docker 이미지를 Docker Hub 에 public 으로 올리기 | **필수** |
-| [2](#2-테스트-파라미터-확정) | 테스트 파라미터 확정 (`config/test.env.example`) | **필수** (값 확인) |
-| [3](#3-이-저장소-commit--push) | 이 저장소 commit / push, 공개 설정 | **필수** |
-| [4](#4-수동-설치용-패키지를-github-release-에-올리기) | 수동 설치용 패키지를 GitHub Release 에 올리기 | 권장 |
-| [5](#5-vectordbbench-버전-고정) | VectorDBBench 버전 고정 (tag) | 권장 |
-| [6](#6-공식-사양-장비에서-전체-테스트-1회-수행) | 공식 사양 장비에서 전체 테스트 1회 수행 | **필수** |
-| [7](#7-vectordbbench-에서-발견한-문제-수정은-선택) | VectorDBBench 에서 발견한 문제 3건 (수정은 선택) | 선택 |
-| [8](#8-내가-확인한-것과-확인하지-못한-것) | 확인한 것 / 확인하지 못한 것 목록 | 참고 |
+| 단계 | 작업 | 필수 여부 | 상태 |
+|---|---|---|---|
+| [1](#1-altivector-docker-이미지를-docker-hub-에-올리기) | altivector Docker 이미지를 Docker Hub 에 public 으로 올리기 | **필수** | 완료. 1.7절(버전 태그 고정)만 남음 |
+| [2](#2-테스트-파라미터-확정) | 테스트 파라미터와 판정 방식 확정 (`config/test.env.example`) | **필수** (값 확인) | **남음** |
+| [3](#3-이-저장소-commit--push) | 이 저장소 commit / push, 공개 설정 | **필수** | 완료 |
+| [4](#4-수동-설치용-패키지를-github-release-에-올리기) | 수동 설치용 패키지를 GitHub Release 에 올리기 | 권장 | 완료 |
+| [5](#5-vectordbbench-버전-고정) | VectorDBBench 버전 고정 (tag) | 권장 | **남음** |
+| [6](#6-공식-사양-장비에서-전체-테스트-1회-수행) | 공식 사양 장비에서 전체 테스트 1회 수행 | **필수** | **남음** (12코어 공유 장비에서는 수행함) |
+| [7](#7-vectordbbench-에서-발견한-문제-수정-완료) | VectorDBBench 에서 발견한 문제와 고친 내용 | 참고 | 수정 완료. 306 QPS 측정 방식 확인만 남음 |
+| [8](#8-내가-확인한-것과-확인하지-못한-것) | 확인한 것 / 확인하지 못한 것 목록 | 참고 | |
 
 ---
 
@@ -24,6 +24,9 @@
 
 심사기관은 비공개 저장소(`hesslee/altivector`)에 접근할 수 없으므로, 빌드된 이미지를 Docker Hub 에 public 으로 올려야 합니다.
 이 테스트 키트는 `hesslee/altivector:latest` 를 내려받도록 되어 있습니다.
+
+**상태: 1.2 ~ 1.6 완료.** `hesslee/altivector:latest` 와 `:1.0.0` 이 Docker Hub 에 올라가 있고, 실제 장비 두 대에서 로그인 없이 `pull` 되는 것을 확인했습니다 (2026-12-24~25).
+아래 절차는 이미지를 다시 올릴 때를 위해 남겨 둡니다. 남은 것은 1.7절입니다.
 
 ### 1.1 올릴 이미지: `altivector:release` (배포용)
 
@@ -69,7 +72,7 @@ docker build -f docker/Dockerfile.release -t altivector:release docker
 
 ### 1.2 Docker Hub 로그인
 
-- [ ] PowerShell (브라우저 인증 또는 계정/토큰 입력):
+- [x] PowerShell (브라우저 인증 또는 계정/토큰 입력):
 
 ```powershell
 docker login -u hesslee
@@ -79,7 +82,7 @@ docker login -u hesslee
 
 버전 태그(`1.0.0`)와 `latest` 두 개를 붙입니다. 버전 태그는 "심사 때 쓴 이미지"를 나중에도 정확히 가리킬 수 있게 하기 위함입니다.
 
-- [ ] PowerShell:
+- [x] PowerShell:
 
 ```powershell
 docker tag altivector:release hesslee/altivector:1.0.0
@@ -91,7 +94,7 @@ docker tag altivector:release hesslee/altivector:latest
 
 ### 1.4 올리기
 
-- [ ] PowerShell:
+- [x] PowerShell:
 
 ```powershell
 docker push hesslee/altivector:1.0.0
@@ -105,12 +108,12 @@ docker push hesslee/altivector:latest
 
 Docker Hub 는 처음 push 한 저장소를 계정 기본 설정에 따라 private 으로 만들 수 있습니다.
 
-- [ ] 웹 브라우저에서 https://hub.docker.com/repository/docker/hesslee/altivector/settings 를 열고
+- [x] 웹 브라우저에서 https://hub.docker.com/repository/docker/hesslee/altivector/settings 를 열고
   **Visibility settings → Make public** 을 눌러 public 으로 바꿉니다.
 
 ### 1.6 로그인하지 않은 상태에서 받아지는지 확인
 
-- [ ] PowerShell:
+- [x] PowerShell:
 
 ```powershell
 docker logout
@@ -149,13 +152,14 @@ ALTIVECTOR_IMAGE=hesslee/altivector:1.0.0
 
 | 항목 | 현재 기본값 | 확인할 점 |
 |---|---|---|
-| `HNSW_M`, `HNSW_EF_CONSTRUCTION`, `HNSW_EF_SEARCH` | `16`, `200`, `100` | 그동안 Recall 95 % / Latency 10 ms 를 만족시킨 값으로 맞출 것. **제가 Cohere 1M 으로 검증하지 못했습니다.** |
+| `HNSW_M`, `HNSW_EF_CONSTRUCTION`, `HNSW_EF_SEARCH` | `16`, `200`, `100` | 그동안 써 온 값과 같은지 확인. 이 값으로 Cohere 1M 에서 Recall@10 97.98 %, 평균 1.67 ms 가 나왔습니다 (8장 "공식 조건 1회 수행") |
 | `HNSW_PARALLEL` | (비어 있음) | 인덱스 생성 병렬도를 지정해 왔다면 그 값 |
 | `DB_MEM_MAX_DB_SIZE`, `DB_BUFFER_AREA_SIZE` | `20G`, `2G` | 정리해 주신 수동 설치 메모의 값을 그대로 썼습니다 |
 | `SEARCH_NUM_CONCURRENCY` | `1,5,10,20,30,40,60,80` | VectorDBBench 기본값. 지표 판정에는 쓰이지 않고(직렬 검색 값 사용) 참고용 최대 QPS 에만 영향. 줄이면 회차당 시간이 줄어듦 |
 | `STREAM_CONCURRENCIES` | `5,10` | VectorDBBench 스트리밍 케이스 기본값. QPS 는 이 중 최댓값이므로 **306 QPS 달성 여부에 직접 영향**. 평소 측정하던 동시 접속 수로 맞출 것 |
-| `STREAM_SEARCH_STAGES` | `0.5,0.8` | VectorDBBench 기본값 |
-| `STREAM_PRECREATE_INDEX` | `1` | 삽입 전에 빈 HNSW 인덱스를 만들어 둠 (`--create-index-before-load`). `0` 이면 인덱스 없이 삽입하며 검색(전수 검색) → 7.3 참고 |
+| `STREAM_DATASET`, `STREAM_PRELOAD_ROWS` | `CohereMedium`, `900000` | Cohere 100만 건 중 90만 건을 먼저 적재하고 마지막 10만 건을 초당 500 row 로 삽입 (2026-12-25 결정, 7.5절) |
+| `STREAM_SEARCH_STAGES` | `0.5,0.8` | VectorDBBench 기본값. 초당 삽입하는 10만 건에 대한 비율 (95만 건, 98만 건 시점) |
+| `STREAM_PRECREATE_INDEX` | `1` | `STREAM_PRELOAD_ROWS=0` 일 때만 쓰임. 삽입 전에 빈 HNSW 인덱스를 만들어 둠. 사전 적재를 쓰면 적재 직후에 인덱스를 만듦 |
 | `STREAM_OPTIMIZE_AFTER_WRITE` | `0` | 삽입 완료 후 인덱스 재생성 + 재측정 생략(시간 절약). 지표는 "삽입 중" QPS 이므로 판정과 무관 |
 | `REPL_LAG_DIM`, `REPL_SYNC_DIM` | `128`, `128` | 테스트 프로그램의 기본값. 측정방법이 "상동(768차원)" 이므로 **768 로 해야 하는지** 판단 필요 |
 | `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` = 500 row/s | 테스트 프로그램 기본값은 10 × 500 (스레드당 500) 입니다. 평가지표 문구("초당 500row")에 맞춰 합계 500 으로 낮췄습니다. 로컬 확인 시 실제 약 460 row/s |
@@ -168,46 +172,16 @@ ALTIVECTOR_IMAGE=hesslee/altivector:1.0.0
 | 3. 스트리밍 QPS | 삽입 중 측정 단계(50 %, 80 %) 각각의 10회 평균 가운데 **낮은 쪽** | 두 단계의 평균 (`summary.json` 의 `avg_qps_during_insert` 에 계산되어 있음) |
 | 4. 일치율 | 두 덤프 파일에 동일하게 있는 row 수 ÷ 큰 쪽 row 수, 10회 평균. 합격은 모든 회차 100 % | |
 
-- [ ] 값을 고쳤다면 `config/test.env.example` 저장 (3단계에서 함께 commit)
+- [ ] 값을 고쳤다면 `config/test.env.example` 저장 후 commit / push
 - [ ] 값이나 판정 방식을 바꾸고 싶은데 스크립트 수정이 필요하면 저에게 알려 주세요.
 
 ---
 
 ## 3. 이 저장소 commit / push
 
-지금까지 만든 파일은 **commit 하지 않았습니다.** (셸 스크립트의 실행 권한 비트를 기록하느라 `git update-index --chmod=+x` 로
-일부 파일이 stage 되어 있는 상태입니다.)
+**상태: 완료.** 키트는 `main` 에 push 되어 있고, 저장소는 로그인 없이 열립니다 (public). 실행 권한 비트도 기록되어 있습니다.
 
-- [ ] PowerShell:
-
-```powershell
-cd C:\Users\ALTIBASE\Downloads\altivector-test
-```
-
-```powershell
-git status
-```
-
-`config/test.env`, `results/`, `dist/`, `work/` 는 `.gitignore` 에 들어 있어 목록에 나오지 않아야 합니다.
-
-```powershell
-git add -A
-```
-
-```powershell
-git update-index --chmod=+x avtest.sh bench/avt bench/altibase_instance.sh bench/entrypoint.sh bench/sysinfo.sh manual/01_prereq.sh manual/02_get_package.sh manual/03_install_server.sh manual/04_install_vectordbbench.sh manual/avt.sh manual/env.sh manual/server.sh
-```
-
-```powershell
-git commit -m "altivector 성능 테스트 키트: Docker/수동 설치, 전체·개별 테스트, 종합 결과표, 사용자 가이드"
-```
-
-```powershell
-git push origin main
-```
-
-- [ ] 저장소가 private 이면 public 으로 바꿉니다: https://github.com/hesslee/altivector-test/settings → 맨 아래
-  **Danger Zone → Change repository visibility → Change to public**
+- [x] 저장소 public 설정
 - [ ] 이 문서(`docs/MAINTAINER_TODO.md`)는 심사기관에 보일 필요가 없습니다. 모든 작업이 끝나면 지우고 commit 해도 됩니다.
 
 ```powershell
@@ -227,6 +201,9 @@ git push origin main
 ## 4. 수동 설치용 패키지를 GitHub Release 에 올리기
 
 "수동 설치용 빌드 패키지를 어디에 올릴 것인가"에 대한 제안입니다: **이 저장소(altivector-test)의 GitHub Release 첨부 파일**.
+
+**상태: 완료.** Release `v1.0.0` 에 `altivector-linux-x86_64.tar.gz` 가 올라가 있고, 실제 장비 두 대에서 `manual/02_get_package.sh` 가 이 파일을 내려받는 것을 확인했습니다 (2026-12-25).
+아래 절차는 패키지를 다시 올릴 때를 위해 남겨 둡니다.
 
 - 저장소가 public 이면 누구나 로그인 없이 `curl` 로 받을 수 있고, 파일 하나당 2 GB 까지 됩니다 (패키지는 약 71 MB).
 - 테스트 키트와 같은 곳에 있어서 심사기관이 다른 사이트를 찾아갈 필요가 없습니다.
@@ -249,7 +226,7 @@ Docker Hub 에 올린 것과 같은 이미지에서 꺼냅니다. 이미 `dist\a
 
 `gh` (GitHub CLI) 가 설치되어 있으면 PowerShell:
 
-- [ ] 
+- [x] 
 
 ```powershell
 gh release create v1.0.0 dist/altivector-linux-x86_64.tar.gz --repo hesslee/altivector-test --title "altivector 1.0.0 (Linux x86_64)" --notes "수동 설치용 Altibase(altivector) 패키지. docs/TEST_GUIDE_MANUAL.md 참고."
@@ -257,17 +234,17 @@ gh release create v1.0.0 dist/altivector-linux-x86_64.tar.gz --repo hesslee/alti
 
 `gh` 가 없으면 웹에서:
 
-- [ ] https://github.com/hesslee/altivector-test/releases/new 열기
-- [ ] **Choose a tag** 에 `v1.0.0` 입력 → *Create new tag* 선택
-- [ ] 아래쪽 파일 첨부 영역에 `dist\altivector-linux-x86_64.tar.gz` 끌어다 놓기
-- [ ] **Publish release**
+- [x] https://github.com/hesslee/altivector-test/releases/new 열기
+- [x] **Choose a tag** 에 `v1.0.0` 입력 → *Create new tag* 선택
+- [x] 아래쪽 파일 첨부 영역에 `dist\altivector-linux-x86_64.tar.gz` 끌어다 놓기
+- [x] **Publish release**
 
 > 태그 이름(`v1.0.0`)과 파일 이름(`altivector-linux-x86_64.tar.gz`)은 `config/test.env.example` 의
 > `ALTIVECTOR_PACKAGE_URL` 과 일치해야 합니다. 다르게 올렸다면 그 값을 고쳐 주세요.
 
 ### 4.3 확인
 
-- [ ] PowerShell (크기가 약 71 MB 로 나오면 정상):
+- [x] PowerShell (크기가 약 71 MB 로 나오면 정상):
 
 ```powershell
 curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.0/altivector-linux-x86_64.tar.gz | findstr /i "HTTP content-length"
@@ -318,7 +295,7 @@ VDBBENCH_REF=altivector-test-v1
 
 - [ ] 서버/클라이언트 장비(Ubuntu, Docker 설치)를 준비하고 [TEST_GUIDE_DOCKER.md](TEST_GUIDE_DOCKER.md) 대로 진행
 - [ ] 구성 B (장비마다 따로 실행) 또는 구성 C (ssh 원격) 가운데 심사 때 쓸 방식으로 수행
-- [ ] `NETWORK_MODE=host` 로 수행 (Linux 에서 권장한 설정인데 제가 확인하지 못했습니다)
+- [ ] `NETWORK_MODE` 는 심사 때 쓸 값으로 수행 (`bridge`, `host` 모두 실제 장비에서 확인했습니다. 공식 조건 10회는 `bridge` 로 수행)
 - [ ] 수동 설치 방식([TEST_GUIDE_MANUAL.md](TEST_GUIDE_MANUAL.md))도 실제 Ubuntu 장비에서 한 번 수행
 - [ ] 수행 후 확인할 것
   - 5개 지표가 모두 `합격` 으로 나오는가
@@ -349,6 +326,23 @@ VDBBENCH_REF=altivector-test-v1
 - **확인 부탁**: 그동안 306 QPS 를 어떤 방식(데이터셋, 인덱스 생성 시점, 동시 접속 수)으로 측정해 오셨는지와 지금 방식
   (7.5절: Cohere 100만 건 중 90만 건 사전 적재, 마지막 10만 건 삽입, 동시 접속 5·10)이 같은지 확인해 주세요. 다르면 `config/test.env` 의 `STREAM_*` 값으로 맞출 수 있습니다.
 
+### 7.4 이중화 테스트를 노드마다 서버(컨테이너) 하나로
+
+- 이중화 테스트(지표 4, 5)는 이제 노드 하나가 "Altibase 1개"입니다.
+  - Docker, 서버 1대: 서버 장비에 컨테이너 2개 (`avt-repl1` 마스터, `avt-repl2` 대기)
+  - Docker, 서버 2대: 서버마다 컨테이너 1개 (`REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR` 설정)
+  - 수동 설치, 서버 2대: 서버마다 Altibase 1개 (같은 두 설정). 서버 1대면 예전처럼 인스턴스 2개
+- 이를 위해 VectorDBBench 의 두 테스트(`tests/altibase_failback_sync.py`, `tests/altibase_async_repl_timing.py`)가
+  노드별 주소(`ALTIBASE_MASTER_HOST`, `ALTIBASE_STANDBY_HOST`, `ALTIBASE_MASTER_REPL_HOST`, `ALTIBASE_STANDBY_REPL_HOST`)를
+  받도록 고쳤습니다 (commit `33503f2`, `main` 에 push 됨). 주소를 주지 않으면 예전처럼 한 장비의 두 인스턴스로 동작합니다.
+- 확인한 것: Docker 서버 1대(컨테이너 2개), Docker 에서 서로 다른 네트워크·공개 포트를 거치는 2대 흉내,
+  수동 설치 2대 흉내(우분투 컨테이너 2개), 수동 설치 1대(인스턴스 2개).
+- 2026-12-24 추가 확인: 실제 장비 2대(Rocky Linux 9.7, 이 PC 에서 ssh 로 조작)에서 `STANDBY_DOCKER_HOST=ssh://…` 로
+  이중화 노드를 두 장비에 나눠 `test all` 통과 (소규모 설정. 대기 쪽 장비는 firewalld 가 켜진 상태 그대로).
+- 2026-12-24~25 추가 확인: `NETWORK_MODE=host` 의 2대 구성, `LOCAL_ROLE=standby` 로 대기 서버에서 따로 띄우는 경로,
+  수동 설치에서 클라이언트 장비를 대기 서버로 다시 쓰는 절차를 실제 장비에서 모두 통과 (8장 "실제 장비에서 확인한 것").
+- 공식 조건(10회 반복) 측정은 8장 "공식 조건 1회 수행" 참고.
+
 ### 7.5 스트리밍 테스트: 90만 건을 먼저 적재하고 마지막 10만 건을 삽입 (2026-12-25)
 
 - 배경: VectorDBBench 의 스트리밍 케이스는 빈 테이블에 데이터셋 전체를 초당 500 row 로 넣으면서 50 %, 80 % 시점에 측정합니다.
@@ -370,23 +364,6 @@ VDBBENCH_REF=altivector-test-v1
   결과표의 판정값은 두 시점 평균 가운데 낮은 쪽인 50 % 시점이고, 이 시점은 전 구간이 삽입 중입니다.
 - 80만 건 적재 + 20만 건 삽입으로 바꾸면(`STREAM_PRELOAD_ROWS=800000`) 80 % 시점도 삽입 종료 전에 끝나지만(계산값, 미수행),
   90만 + 10만을 공식 조건으로 두기로 했습니다 (2026-12-25).
-
-### 7.4 이중화 테스트를 노드마다 서버(컨테이너) 하나로
-
-- 이중화 테스트(지표 4, 5)는 이제 노드 하나가 "Altibase 1개"입니다.
-  - Docker, 서버 1대: 서버 장비에 컨테이너 2개 (`avt-repl1` 마스터, `avt-repl2` 대기)
-  - Docker, 서버 2대: 서버마다 컨테이너 1개 (`REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR` 설정)
-  - 수동 설치, 서버 2대: 서버마다 Altibase 1개 (같은 두 설정). 서버 1대면 예전처럼 인스턴스 2개
-- 이를 위해 VectorDBBench 의 두 테스트(`tests/altibase_failback_sync.py`, `tests/altibase_async_repl_timing.py`)가
-  노드별 주소(`ALTIBASE_MASTER_HOST`, `ALTIBASE_STANDBY_HOST`, `ALTIBASE_MASTER_REPL_HOST`, `ALTIBASE_STANDBY_REPL_HOST`)를
-  받도록 고쳤습니다 (commit `33503f2`, `main` 에 push 됨). 주소를 주지 않으면 예전처럼 한 장비의 두 인스턴스로 동작합니다.
-- 확인한 것: Docker 서버 1대(컨테이너 2개), Docker 에서 서로 다른 네트워크·공개 포트를 거치는 2대 흉내,
-  수동 설치 2대 흉내(우분투 컨테이너 2개), 수동 설치 1대(인스턴스 2개).
-- 2026-12-24 추가 확인: 실제 장비 2대(Rocky Linux 9.7, 이 PC 에서 ssh 로 조작)에서 `STANDBY_DOCKER_HOST=ssh://…` 로
-  이중화 노드를 두 장비에 나눠 `test all` 통과 (소규모 설정. 대기 쪽 장비는 firewalld 가 켜진 상태 그대로).
-- 2026-12-24~25 추가 확인: `NETWORK_MODE=host` 의 2대 구성, `LOCAL_ROLE=standby` 로 대기 서버에서 따로 띄우는 경로,
-  수동 설치에서 클라이언트 장비를 대기 서버로 다시 쓰는 절차를 실제 장비에서 모두 통과 (8장 "실제 장비에서 확인한 것").
-- 공식 조건(10회 반복) 측정은 8장 "공식 조건 1회 수행" 참고.
 
 ---
 
@@ -414,8 +391,6 @@ VDBBENCH_REF=altivector-test-v1
 |---|---|
 | 공식 사양 장비(16 core / 64 GB 2대)에서의 수행 | 공식 조건(10회 반복)은 12코어 공유 장비에서 1회 수행함 (아래 "공식 조건 1회 수행"). 공식 사양 장비의 수치는 아님 |
 | 실제 Ubuntu 장비(22.04 / 24.04 / 26.04)에서의 수행 | 실제 장비는 Rocky Linux 9.7 만 확인. Ubuntu 는 컨테이너에서 설치 스크립트와 수동 설치만 확인 |
-| Docker Hub 의 `hesslee/altivector` 로 `pull` | 아직 이미지가 올라가 있지 않음 (1단계) |
-| GitHub Release 에서 패키지 내려받기 | 아직 Release 없음 (4단계) |
 ### 실제 장비에서 확인한 것 (2026-12-24~25, Rocky Linux 9.7, 12코어)
 
 저장소 받기부터 Docker 설치(`tools/install_docker_rocky.sh`), `doctor`, `pull`, `build`, 테스트, `report`, 정리까지 안내서 순서대로 수행했습니다.
@@ -482,9 +457,10 @@ VDBBENCH_REF=altivector-test-v1
 
 | 항목 | 상태 |
 |---|---|
-| `config\test.env` | 소규모 확인용 값으로 되어 있음 (`ALTIVECTOR_IMAGE=altivector:release`, `REPEAT=2`, OpenAI 50K 등). git 에는 올라가지 않음. 공식 값으로 쓰려면 `Copy-Item config\test.env.example config\test.env -Force` |
-| `results\` | 위 소규모 확인의 결과와 원천자료. git 에는 올라가지 않음 |
+| `config\test.env` | 공식 조건 값에 검증에 쓴 두 장비의 주소(구성 C)를 넣은 상태. git 에는 올라가지 않음 |
+| `results\`, `results.official-preload\` | 공식 조건 1회 수행(90만 건 사전 적재 방식)의 결과표와 원천자료. git 에는 올라가지 않음 |
+| `results.official-oldstream\` | 같은 수행에서 스트리밍만 예전 방식(Cohere 10만 건)으로 잰 결과. 비교용 |
 | `dist\altivector-linux-x86_64.tar.gz` | `altivector:release` 에서 꺼낸 패키지 (4단계에서 사용) |
 | Docker 이미지 `altivector-test-bench:local` | 벤치 이미지 (약 3.6 GB) |
 | Docker 볼륨 `avtest_avt_dataset` 등 | 내려받은 데이터셋(약 450 MB), DB 데이터, 결과. 지우려면 `.\avtest.cmd clean --all` |
-| 컨테이너 | 모두 종료·삭제함 (`avt-db`, `avt-repl`, `avt-bench`, 수동 설치 확인용 컨테이너) |
+| 컨테이너 | 이 PC 와 두 장비 모두 키트 컨테이너는 종료·삭제함. 두 장비에는 데이터셋 볼륨(`avtest_avt_dataset`)과 수동 설치 폴더가 남아 있음 |
