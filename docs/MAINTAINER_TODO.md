@@ -413,7 +413,7 @@ VDBBENCH_REF=altivector-test-v1
 - Failover 후 일치율은 모든 시나리오에서 100 % 였습니다.
 - 구성 B 에서 이중화 2대는 대기 서버에서 `LOCAL_ROLE=standby` 로 따로 띄웠고, 구성 C 에서는 `STANDBY_DOCKER_HOST=ssh://…` 를 썼습니다.
 - 이중화 2대 조합의 검색·스트리밍 값은 같은 방향의 이중화 1대 조합 결과를 그대로 쓰고, 이중화 테스트와 `report` 만 다시 돌렸습니다.
-- 서버 → 클라이언트 결과 복사는 안내서의 `scp` 대신 조작용 PC 를 거쳐 했습니다 (두 장비 사이에 ssh 키가 없음).
+- 서버 → 클라이언트 결과 복사는 2차 때 안내서의 `scp` 대신 조작용 PC 를 거쳐 했습니다 (당시 두 장비 사이에 ssh 키가 없었음). 안내서의 `scp` 명령은 아래 "Linux 장비 두 대만으로 수행" 에서 확인했습니다.
 - Windows 실행기 `avtest.cmd` 로는 `status`, `test repl-lag`, 파이프 입력 `sql db`, `report` 를 확인했습니다 (1차).
 - firewalld 가 켜진 장비에서는 host 방식과 수동 설치에 쓰는 포트(21121, 31121, 21132, 31132/tcp)를 열어야 했습니다 (안내서 2.3절).
 
@@ -439,6 +439,23 @@ VDBBENCH_REF=altivector-test-v1
   수동 설치는 `04_install_vectordbbench.sh` 를 다시 실행한 뒤 `./manual/avt.sh run streaming` (1,874.2 QPS). 두 경로 모두 `b8c89bc` 가 설치됐습니다.
 - 비교: 예전 방식(빈 테이블에 Cohere 10만 건 전체를 초당 500 row 로 삽입)으로도 10회 돌렸고 2,415.7 QPS 였습니다 (50 % 시점 = 5만 건).
   새 방식은 95만 건이 들어 있는 상태에서 재므로 값이 더 낮습니다.
+
+### Linux 장비 두 대만으로 수행 (2026-12-28)
+
+Windows PC 를 거치지 않고, 두 Linux 장비 사이의 ssh 키 로그인만으로 돌렸습니다. 서버·마스터 46 GB 장비, 클라이언트·대기 30 GB 장비.
+
+| 시나리오 | 조건 | 결과 |
+|---|---|---|
+| Docker 구성 C: 클라이언트 장비에서 `SERVER_DOCKER_HOST=ssh://…` 로 서버를 조작, `doctor` → `pull` → `build` → `test all` | 공식 데이터셋, `REPEAT=3`, 스트리밍 1회(90만 건 사전 적재) | 5개 지표 합격. 1.70 ms, 97.76 %, 1,801.6 QPS, 100 %, 0.008 초. `test all` 56분 |
+| 위 구성에 이중화 2대 (`REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR`, `STANDBY_DOCKER_HOST` 는 비움 = 대기 노드는 조작하는 장비) | 이중화 테스트와 `report` 만 다시 수행 | 일치율 100 %, 복제 지연 0.005 초. 결과표의 노드 배치에 두 장비 주소가 찍힘 |
+| Docker 구성 B: 서버 장비에서 안내서 8장의 `scp -r results/repl_lag results/repl_sync results/env …` 로 클라이언트에 복사한 뒤 클라이언트에서 `report` | OpenAI 5만 건, 2회 | 복사와 `report` 정상. 검색·이중화 지표가 한 결과표에 모임 |
+| 수동 설치 2대: 서버에서 `avt.sh run server-all` 뒤 같은 `scp`, 클라이언트에서 `./manual/avt.sh report` | OpenAI 5만 건, 2회 | 복사와 `report` 정상 |
+
+- 구성 C 를 반대 방향(서버 46 GB 장비가 조작)으로는 돌리지 않았습니다.
+- 구성 B 와 수동 설치의 스트리밍은 **결과가 없습니다 (미수행으로 표시).** 5만 건 데이터셋을 사전 적재 없이 초당 500 row 로 넣으면 삽입이 100초에 끝나
+  VectorDBBench 가 삽입 중 동시 검색을 건너뜁니다 (단계당 10초 미만). 키트는 "삽입 중 단계의 QPS 측정값이 없습니다" 로 실패 처리합니다.
+  소규모로 스트리밍까지 보려면 `STREAM_INSERT_RATE` 를 100 정도로 낮춰야 합니다.
+- 끝난 뒤 두 장비의 키트 컨테이너와 수동 설치 인스턴스는 내렸고, 데이터셋 볼륨 `avtest_avt_dataset` 만 남겼습니다.
 
 ### 참고: 소규모 확인 때의 결과표 (공식 수치 아님)
 
