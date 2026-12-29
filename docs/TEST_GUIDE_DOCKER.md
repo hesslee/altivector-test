@@ -1,22 +1,21 @@
-# Docker 로 테스트하기
+# Docker 로 테스트하기 (Linux 장비 2대)
 
 altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이너로 띄워서 5개 평가지표를 측정하는 방법입니다.
-명령을 입력하는 장비는 Windows 또는 Linux(Ubuntu, Rocky Linux) 어느 쪽이든 되고, 컨테이너 안은 장비의 OS 와 관계없이 항상 Ubuntu 22.04 입니다.
+**Linux 장비 2대**(Ubuntu 또는 Rocky Linux)로 하는 정식 테스트만 다룹니다. 컨테이너 안은 장비의 OS 와 관계없이 항상 Ubuntu 22.04 입니다.
 
-> 명령 표기
-> - **Linux (Ubuntu, Rocky Linux)** : `./avtest.sh <명령>`
-> - **Windows PowerShell** : `.\avtest.cmd <명령>`
->
-> 두 실행기는 기능이 같습니다. 아래 본문은 Linux 기준으로 적고, Windows 에서는 `./avtest.sh` 를 `.\avtest.cmd` 로 바꿔 입력하면 됩니다.
+> - 명령은 모두 저장소 폴더에서 `./avtest.sh <명령>` 으로 실행합니다.
+> - 예시의 주소와 계정: 장비 1 은 `192.168.0.11`, 장비 2 는 `192.168.0.12`, 로그인 계정은 `testuser` 입니다. 실제 값으로 바꿔 입력하세요.
+> - 장비 1대로 하는 동작 확인, Windows 에서 실행하는 방법 등 그 밖의 방법은 [TEST_GUIDE_ETC.md](TEST_GUIDE_ETC.md) 에 있습니다.
+> - VECTOR 자료형, HNSW 인덱스, KNN 질의의 사용법은 [VECTOR_USER_MANUAL.md](VECTOR_USER_MANUAL.md) 에 있습니다.
 
 ## 목차
 
 1. [전체 구성](#1-전체-구성)
 2. [준비 사항](#2-준비-사항)
 3. [저장소 받기와 설정 파일 만들기](#3-저장소-받기와-설정-파일-만들기)
-4. [컨테이너를 어느 장비에 띄울지 정하기](#4-컨테이너를-어느-장비에-띄울지-정하기)
+4. [실행 방식과 설정](#4-실행-방식과-설정)
 5. [이미지 준비](#5-이미지-준비)
-6. [전체 테스트 한 번에 실행](#6-전체-테스트-한-번에-실행)
+6. [전체 테스트 실행](#6-전체-테스트-실행)
 7. [빠른 동작 확인 (소규모 설정)](#7-빠른-동작-확인-소규모-설정)
 8. [개별 테스트 실행과 결과 확인](#8-개별-테스트-실행과-결과-확인)
 9. [DB 에 직접 접속해서 확인하기](#9-db-에-직접-접속해서-확인하기)
@@ -29,34 +28,39 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 
 ## 1. 전체 구성
 
-컨테이너는 4개입니다.
+장비 2대가 테스트에 따라 다음 역할을 맡습니다.
+
+| 테스트 | 장비 1 (`192.168.0.11`) | 장비 2 (`192.168.0.12`) |
+|---|---|---|
+| 검색·스트리밍 (지표 1, 2, 3) | 서버 | 클라이언트 |
+| 이중화 (지표 4, 5) | 이중화 마스터 서버 | 이중화 대기 서버 |
+
+이 문서에서 "서버 장비"는 장비 1, "클라이언트 장비"는 장비 2 를 가리킵니다. 컨테이너는 4개입니다.
 
 | 컨테이너 | 이미지 | 띄우는 장비 | 역할 |
 |---|---|---|---|
-| `avt-db` | `hesslee/altivector` | 서버 장비 | 벤치마크 대상 Altibase 서버 (포트 21121). 지표 1, 2, 3 |
-| `avt-bench` | `altivector-test-bench:local` | 클라이언트 장비 | VectorDBBench 실행. `avt-db` 에 접속해 지표 1, 2, 3 측정. 종합 결과표 생성. 이미지에 Altibase 가 들어 있지만 이 컨테이너에서는 띄우지 않고 접속 드라이버(ODBC)와 클라이언트 도구만 사용 |
-| `avt-repl1` | `altivector-test-bench:local` | 서버 장비 | 이중화 **마스터 노드**. Altibase 1개(포트 21131 / 복제 31131)와 이중화 테스트 프로그램. 지표 4, 5 |
-| `avt-repl2` | `altivector-test-bench:local` | 서버 장비 또는 **대기 서버 장비** | 이중화 **대기 노드**. Altibase 1개(포트 21132 / 복제 31132) |
+| `avt-db` | `hesslee/altivector` | 장비 1 | 벤치마크 대상 Altibase 서버 (포트 21121). 지표 1, 2, 3 |
+| `avt-bench` | `altivector-test-bench:local` | 장비 2 | VectorDBBench 실행. `avt-db` 에 접속해 지표 1, 2, 3 측정. 종합 결과표 생성. 이미지에 Altibase 가 들어 있지만 이 컨테이너에서는 띄우지 않고 접속 드라이버(ODBC)와 클라이언트 도구만 사용 |
+| `avt-repl1` | `altivector-test-bench:local` | 장비 1 | 이중화 **마스터 노드**. Altibase 1개(포트 21131 / 복제 31131)와 이중화 테스트 프로그램. 지표 4, 5 |
+| `avt-repl2` | `altivector-test-bench:local` | 장비 2 | 이중화 **대기 노드**. Altibase 1개(포트 21132 / 복제 31132) |
 
 ```
-   클라이언트 장비                    서버 장비                              대기 서버 장비 (서버 2대 구성일 때)
- ┌───────────────────┐         ┌──────────────────────────────┐
- │ avt-bench         │  ODBC   │ avt-db (Altibase, 벤치마크 DB)│
- │  VectorDBBench    │ ───────>│                              │        ┌──────────────────────────┐
- │  검색 / 스트리밍    │ :21121  │ avt-repl1  이중화 마스터 노드  │  복제   │ avt-repl2  이중화 대기 노드│
- └───────────────────┘         │   Altibase + 테스트 프로그램   │ <────> │   Altibase               │
-                               └──────────────────────────────┘        └──────────────────────────┘
-                                 (서버가 1대면 avt-repl2 도 서버 장비에 함께 뜹니다)
+        장비 1 (서버, 이중화 마스터)                      장비 2 (클라이언트, 이중화 대기)
+ ┌──────────────────────────────────┐            ┌──────────────────────────────┐
+ │ avt-db    Altibase (벤치마크 DB)  │ <───────── │ avt-bench   VectorDBBench    │
+ │                                  │ ODBC :21121│   검색 / 스트리밍 테스트       │
+ │ avt-repl1 이중화 마스터 노드       │            │                              │
+ │   Altibase + 이중화 테스트 프로그램 │ <────────> │ avt-repl2   이중화 대기 노드   │
+ └──────────────────────────────────┘    복제     │   Altibase                   │
+                                                 └──────────────────────────────┘
 ```
 
 - `altivector-test-bench:local` 이미지는 `hesslee/altivector` 이미지 위에 Python 3.11 과 VectorDBBench 를 올린 것으로,
   이 저장소의 `docker/Dockerfile.bench` 로 직접 빌드합니다 (`build` 명령).
-- 이중화 노드는 **컨테이너 1개에 Altibase 1개**입니다. 서버가 1대면 두 컨테이너가 같은 장비에서 서로 복제하고,
-  2대면 장비마다 하나씩 떠서 장비 사이의 네트워크로 복제합니다 ([4.5](#45-이중화-노드를-서버-2대에-나누기)).
+- 이중화 노드는 **컨테이너 1개에 Altibase 1개**이고, 장비마다 하나씩 떠서 장비 사이의 네트워크로 복제합니다.
 - 이중화 테스트(지표 4, 5)는 `avt-repl1`(마스터)과 `avt-repl2`(대기) 두 컨테이너만 사용합니다.
-  두 컨테이너 모두 altivector 가 들어 있어 각자 Altibase 를 하나씩 띄웁니다.
   마스터 프로세스를 직접 kill/재기동해야 하므로 테스트 프로그램은 `avt-repl1` **안에서** 실행되고, 대기 노드에는 네트워크로 접속합니다.
-  검색·스트리밍용 `avt-db` 는 이중화 테스트에 쓰이지 않으며 띄울 필요도 없습니다.
+  검색·스트리밍용 `avt-db` 는 이중화 테스트에 쓰이지 않습니다.
 - 테스트 결과는 Docker 볼륨에 쌓이고, `report` / `collect` 명령이 명령을 실행한 장비의 `results/` 폴더로 복사합니다.
 
 ## 2. 준비 사항
@@ -65,61 +69,59 @@ altivector 서버와 테스트 프로그램(VectorDBBench)을 Docker 컨테이�
 
 | 항목 | 조건 |
 |---|---|
-| OS | Linux: Ubuntu 22.04 / 24.04 / 26.04 또는 Rocky Linux 9 (컨테이너는 장비 OS 와 관계없이 Ubuntu 22.04) |
-| CPU | 16 core (Intel Xeon Platinum 8375C 2.90GHz 급) |
+| 장비 수 | 2대 (동일 사양) |
+| OS | Ubuntu 22.04 / 24.04 / 26.04 LTS 또는 Rocky Linux 9, x86_64 |
+| CPU | 16 core (Intel Xeon Platinum 8375C 2.90GHz 급). **AVX2 와 FMA 명령을 지원해야 함** (아래 설명) |
 | 메모리 | 64 GB |
 | 디스크 | SSD, 여유 공간 60 GB 이상 (데이터셋 약 4 GB + DB 데이터 + 이미지) |
-| 장비 수 | 2대 (동일 사양). 테스트에 따라 두 장비의 역할이 달라짐 |
-| 　검색·스트리밍 (지표 1, 2, 3) | 서버 1대 + 클라이언트 1대 |
-| 　이중화 (지표 4, 5) | 이중화 마스터 서버 1대 + 이중화 대기 서버 1대. 클라이언트 장비는 필요 없음 ([4.5](#45-이중화-노드를-서버-2대에-나누기)) |
 
-동작 확인만 할 때는 장비 1대(메모리 16 GB 이상)로도 됩니다 → [7장](#7-빠른-동작-확인-소규모-설정).
+**CPU 요구 사항**: altivector 서버는 AVX2 와 FMA 명령을 지원하는 x86_64 CPU 에서만 시작합니다.
+지원하지 않는 CPU 에서는 시작할 때 메시지를 내고 종료합니다. Altibase 를 띄우는 두 장비 모두 해당됩니다.
+2013년 이후의 Intel Xeon/Core (Haswell 이후)와 AMD EPYC/Ryzen 은 대부분 지원합니다. 다음 명령이 `avx2` 와 `fma` 를 모두 출력하면 됩니다.
+
+```bash
+grep -o -w -E 'avx2|fma' /proc/cpuinfo | sort -u
+```
+
+가상머신에서는 가상화 설정에 따라 이 명령어들이 가려질 수 있으므로 가상머신 안에서 확인하세요. `doctor` 명령([2.5](#25-준비-사항-자동-점검-doctor))도 이 항목을 점검합니다.
 
 ### 2.2 소프트웨어 — 필요한 것과 버전
 
-| 항목 | Linux (Ubuntu, Rocky Linux) | Windows | 어디에 필요한가 |
-|---|---|---|---|
-| 운영체제 | Ubuntu 22.04 / 24.04 / 26.04 LTS 또는 Rocky Linux 9, x86_64 | Windows 10 22H2(빌드 19045) 이상 또는 Windows 11, 64비트(x86_64) | 모든 장비 |
-| Docker | **Docker Engine 24.0 이상** | **Docker Desktop 4.22 이상** (Docker Engine 24.0 이상 포함), WSL 2 방식 | 컨테이너를 띄울 장비, 명령을 입력할 장비 |
-| Docker Compose | **Compose 플러그인 v2.20 이상** (`docker compose` 명령) | Docker Desktop 에 포함 | 명령을 입력할 장비 |
-| Docker buildx | buildx 플러그인 (`docker-buildx-plugin`) | Docker Desktop 에 포함 | 명령을 입력할 장비 (이미지 빌드) |
-| WSL 2 | 해당 없음 | 필요 (Docker Desktop 이 사용) | Windows 장비 |
-| git | 필요 | 필요 (Git for Windows) | 저장소를 받을 장비 |
-| ssh 클라이언트 | 구성 C 에서만 필요 (Ubuntu `openssh-client`, Rocky Linux `openssh-clients`) | 구성 C 에서만 필요 (Windows 에 기본 포함된 OpenSSH) | 명령을 입력할 장비 |
-| 셸 | bash (기본 포함) | Windows PowerShell 5.1 (기본 포함) | 명령을 입력할 장비 |
-| 인터넷 접속 | Docker Hub, GitHub, PyPI, `assets.zilliz.com`(데이터셋) | 같음 | 컨테이너를 띄울 장비 |
+| 항목 | 조건 | 어디에 필요한가 |
+|---|---|---|
+| Docker | **Docker Engine 24.0 이상** | 두 장비 |
+| Docker Compose | **Compose 플러그인 v2.20 이상** (`docker compose` 명령) | 명령을 입력하는 장비 |
+| Docker buildx | buildx 플러그인 (`docker-buildx-plugin`) | 명령을 입력하는 장비 (이미지 빌드) |
+| git | 필요 | 저장소를 받을 장비 |
+| ssh 클라이언트, ssh 서버 | [방법 1](#41-방법-1--한-장비에서-ssh-로-두-장비를-조작-권장) 에서 필요. 클라이언트는 Ubuntu `openssh-client`, Rocky Linux `openssh-clients` | 장비 2 (클라이언트), 장비 1 (서버) |
+| 셸 | bash (기본 포함) | 명령을 입력하는 장비 |
+| 인터넷 접속 | Docker Hub, GitHub, PyPI, `assets.zilliz.com`(데이터셋) | 두 장비 |
 
+- 아래 설치 스크립트를 쓰면 Docker Engine, Compose 플러그인, buildx 플러그인이 한꺼번에 설치됩니다. 두 장비 모두에 설치하는 것을 권합니다.
 - 예전 방식의 `docker-compose`(하이픈이 있는 v1 명령)는 지원하지 않습니다. `docker compose version` 이 동작해야 합니다.
-- 서버 이미지가 `linux/amd64` 전용이므로 ARM 장비(Apple Silicon, ARM 서버)에서는 테스트할 수 없습니다.
+- 서버 이미지가 `linux/amd64` 전용이므로 ARM 장비에서는 테스트할 수 없습니다.
 - Python, Altibase, VectorDBBench 는 모두 컨테이너 안에 들어 있으므로 장비에 따로 설치하지 않습니다.
-- 위의 최소 버전은 이 키트가 쓰는 기능을 기준으로 정한 값입니다. 실제 동작은 Docker Engine 29.8 / Compose 5.5 (Windows 11 Docker Desktop),
-  Docker 29.10 / Compose 5.8 (Ubuntu 22.04, 24.04) 에서 확인했습니다. 가능하면 최신 버전을 설치하세요.
-  Rocky Linux 9.7 장비 2대(Docker 29.10 / Compose 5.8, 구성 C)에서도 전체 테스트를 확인했습니다.
-  Ubuntu 26.04 는 설치 스크립트가 Docker 29.10 / Compose 5.8 을 설치하는 것까지 확인했습니다.
-- 공식 측정(서버와 클라이언트 모두 Linux)은 Ubuntu 또는 Rocky Linux 장비에서 합니다. 어느 쪽이든 컨테이너 안은 같습니다. Windows 는 명령을 입력하는 장비로 쓰거나(구성 C), 소규모 동작 확인용으로 씁니다.
+- 위의 최소 버전은 이 키트가 쓰는 기능을 기준으로 정한 값입니다. 실제 동작은 Docker 29.10 / Compose 5.8 에서 확인했습니다
+  (Ubuntu 22.04, 24.04 와 Rocky Linux 9.7 장비 2대). Ubuntu 26.04 는 설치 스크립트가 같은 버전을 설치하는 것까지 확인했습니다.
+  가능하면 최신 버전을 설치하세요.
 
-### 2.3 Linux 에 설치하기 (Ubuntu, Rocky Linux)
+### 2.3 Docker 설치
 
-**Ubuntu**
+두 장비 모두에서 합니다. 저장소를 받으려면 git 이 먼저 있어야 합니다.
 
-저장소를 받으려면 git 이 먼저 있어야 합니다.
+| | Ubuntu | Rocky Linux |
+|---|---|---|
+| git 설치 | `sudo apt-get update && sudo apt-get install -y git` | `sudo dnf install -y git` |
+| Docker 설치 (저장소 폴더에서) | `./tools/install_docker_ubuntu.sh` | `./tools/install_docker_rocky.sh` |
 
-```bash
-sudo apt-get update && sudo apt-get install -y git
-```
-
-저장소를 받은 뒤([3장](#3-저장소-받기와-설정-파일-만들기)) 저장소 폴더에서 설치 스크립트를 실행합니다.
-Docker 공식 apt 저장소에서 Docker Engine, Compose 플러그인, buildx 플러그인을 설치하고 현재 사용자를 `docker` 그룹에 넣습니다.
+저장소를 받은 뒤([3장](#3-저장소-받기와-설정-파일-만들기)) 저장소 폴더에서 자기 OS 에 맞는 설치 스크립트를 실행합니다.
+Docker 공식 저장소(apt 또는 dnf)에서 Docker Engine, Compose 플러그인, buildx 플러그인을 설치하고 현재 사용자를 `docker` 그룹에 넣습니다.
 이미 조건에 맞는 Docker 가 있으면 Docker 설치는 건너뜁니다.
-
-```bash
-./tools/install_docker_ubuntu.sh
-```
 
 실행 후 **로그아웃했다가 다시 로그인**해야 `sudo` 없이 `docker` 를 쓸 수 있습니다.
 
 <details>
-<summary>스크립트를 쓰지 않고 직접 설치하는 명령 (스크립트가 하는 일과 같음)</summary>
+<summary>Ubuntu: 스크립트를 쓰지 않고 직접 설치하는 명령 (스크립트가 하는 일과 같음)</summary>
 
 ```bash
 sudo apt-get update
@@ -157,27 +159,13 @@ sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plug
 sudo usermod -aG docker $USER
 ```
 
-Ubuntu 기본 패키지(`docker.io`, `docker-compose` 등)가 이미 깔려 있으면 충돌하므로 먼저 지웁니다:
+배포판 기본 패키지(`docker.io`, `docker-compose` 등)가 이미 깔려 있으면 충돌하므로 먼저 지웁니다:
 `sudo apt-get remove -y docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc`
 
 </details>
 
-**Rocky Linux**
-
-```bash
-sudo dnf install -y git
-```
-
-저장소를 받은 뒤 저장소 폴더에서 설치 스크립트를 실행합니다. Docker 공식 dnf 저장소에서 같은 것들을 설치합니다.
-
-```bash
-./tools/install_docker_rocky.sh
-```
-
-실행 후 **로그아웃했다가 다시 로그인**해야 `sudo` 없이 `docker` 를 쓸 수 있습니다.
-
 <details>
-<summary>스크립트를 쓰지 않고 직접 설치하는 명령 (스크립트가 하는 일과 같음)</summary>
+<summary>Rocky Linux: 스크립트를 쓰지 않고 직접 설치하는 명령 (스크립트가 하는 일과 같음)</summary>
 
 ```bash
 sudo dnf install -y git ca-certificates
@@ -203,20 +191,7 @@ sudo usermod -aG docker $USER
 
 </details>
 
-Rocky Linux 에서 알아 둘 것:
-
-- **컨테이너 안은 Ubuntu 22.04 그대로입니다.** 장비의 OS 만 Rocky Linux 이고, 이미지와 테스트 프로그램은 Ubuntu 장비에서와 같습니다.
-- **방화벽(firewalld)**: 설치 스크립트는 방화벽 설정을 바꾸지 않습니다. 다른 장비에서 이 장비의 컨테이너에 접속하지 못하면 포트를 열어 주세요.
-  `NETWORK_MODE=host` 에서는 컨테이너가 장비의 포트를 직접 쓰므로 반드시 열어야 합니다.
-  필요한 포트는 서버 장비의 `21121`, 이중화를 서버 2대로 할 때는 [4.5](#45-이중화-노드를-서버-2대에-나누기)의 포트입니다.
-
-  ```bash
-  sudo firewall-cmd --permanent --add-port=21121/tcp && sudo firewall-cmd --reload
-  ```
-
-- **SELinux**: 이 키트는 Docker 볼륨만 쓰고 장비의 폴더를 컨테이너에 직접 연결하지 않으므로 SELinux 설정을 바꿀 필요가 없습니다.
-
-설치 확인 (Ubuntu, Rocky Linux 공통):
+설치 확인:
 
 ```bash
 docker run --rm hello-world
@@ -226,64 +201,46 @@ docker run --rm hello-world
 docker compose version
 ```
 
-### 2.4 Windows 에 설치하기
+- **컨테이너 안은 어느 장비에서나 Ubuntu 22.04 입니다.** 장비의 OS 가 달라도 이미지와 테스트 프로그램은 같습니다.
+- **SELinux** (Rocky Linux): 이 키트는 Docker 볼륨만 쓰고 장비의 폴더를 컨테이너에 직접 연결하지 않으므로 SELinux 설정을 바꿀 필요가 없습니다.
 
-**관리자 권한 PowerShell** 에서 실행합니다 (시작 버튼 오른쪽 클릭 → "터미널(관리자)").
+### 2.4 방화벽에서 열어야 하는 포트
 
-1) WSL 2 설치 — 이미 설치되어 있으면 건너뜁니다. 설치 후 **재부팅**이 필요합니다.
+두 장비가 서로 다음 포트로 접속할 수 있어야 합니다.
 
-```powershell
-wsl --install --no-distribution
+| 받는 장비 | 포트 | 보내는 장비 | 용도 |
+|---|---|---|---|
+| 장비 1 | `21121` (`ALTIBASE_PORT`) | 장비 2 | `avt-bench` 가 `avt-db` 에 접속 |
+| 장비 1 | `31131` (`REPL_MASTER_REPL_PORT`) | 장비 2 | 복제 (대기 → 마스터) |
+| 장비 2 | `21132` (`REPL_STANDBY_PORT`) | 장비 1 | 이중화 테스트 프로그램이 대기 노드에 접속 |
+| 장비 2 | `31132` (`REPL_STANDBY_REPL_PORT`) | 장비 1 | 복제 (마스터 → 대기) |
+| 장비 1 | `22` | 장비 2 | ssh ([방법 1](#41-방법-1--한-장비에서-ssh-로-두-장비를-조작-권장) 일 때) |
+
+설치 스크립트는 방화벽 설정을 바꾸지 않습니다. 방화벽이 켜져 있으면 직접 엽니다.
+
+Rocky Linux (firewalld 가 기본으로 켜져 있음):
+
+```bash
+sudo firewall-cmd --permanent --add-port=21121/tcp --add-port=31131/tcp && sudo firewall-cmd --reload
 ```
 
-2) Docker Desktop 설치 — 설치 중 Docker 구독 약관에 동의해야 하고, 설치 후 로그아웃 또는 재부팅을 요구할 수 있습니다.
+(장비 1 의 예. 장비 2 에서는 `21132/tcp`, `31132/tcp`)
 
-```powershell
-winget install -e --id Docker.DockerDesktop
+Ubuntu (ufw 를 켜 둔 경우에만. 기본은 꺼져 있음):
+
+```bash
+sudo ufw allow 21121/tcp && sudo ufw allow 31131/tcp
 ```
 
-3) git 설치
-
-```powershell
-winget install -e --id Git.Git
-```
-
-Docker Desktop 이나 git 이 이미 설치되어 있는 장비에서 위 `winget install` 명령을 실행하면 **최신 버전으로 업그레이드**합니다.
-조건(Docker Desktop 4.22 이상)에 맞으면 다시 설치할 필요가 없습니다. 설치된 버전은 `winget list -e --id Docker.DockerDesktop` 로 확인합니다.
-
-`winget` 이 없는 경우에는 https://www.docker.com/products/docker-desktop/ 과 https://git-scm.com/download/win 에서 설치 파일을 받아 설치합니다.
-
-4) 시작 메뉴에서 **Docker Desktop 을 실행**하고(처음 실행 시 약관 동의), 트레이 아이콘이 "Engine running" 이 될 때까지 기다립니다.
-   이후 **새 PowerShell 창**을 열어 확인합니다.
-
-```powershell
-docker run --rm hello-world
-```
-
-```powershell
-docker compose version
-```
-
-Docker Desktop 은 WSL 2 가상머신에 메모리를 제한해서 주므로(기본값: 장비 메모리의 절반), 큰 테스트를 하려면
-`%UserProfile%\.wslconfig` 에 다음과 같이 적고 `wsl --shutdown` 후 Docker Desktop 을 다시 시작합니다.
-
-```ini
-[wsl2]
-memory=48GB
-processors=16
-```
+(장비 1 의 예. 장비 2 에서는 `21132/tcp`, `31132/tcp`)
 
 ### 2.5 준비 사항 자동 점검 (`doctor`)
 
 설치가 끝나면 저장소 폴더에서 점검 명령을 실행합니다. `config/test.env` 를 만들기 전에도 실행할 수 있고,
-만든 뒤에 실행하면 설정에 적힌 서버 장비·클라이언트 장비(원격 포함)의 Docker 까지 점검합니다.
+만든 뒤에 실행하면 설정에 적힌 상대 장비(ssh 로 조작하는 장비)의 Docker 까지 점검합니다.
 
 ```bash
 ./avtest.sh doctor
-```
-
-```powershell
-.\avtest.cmd doctor
 ```
 
 | 점검 항목 | 조건을 만족하지 못하면 |
@@ -292,8 +249,9 @@ processors=16
 | Docker Compose 플러그인 v2.20 이상 | `[실패]` |
 | 각 장비의 Docker Engine 24.0 이상, 접속 가능 여부 | `[실패]` |
 | Linux 컨테이너 방식인지, CPU 가 x86_64 인지 | `[실패]` |
+| CPU 가 AVX2 와 FMA 명령을 지원하는지 | `[실패]` |
 | ssh 클라이언트 (설정에 `ssh://` 주소가 있을 때만) | `[실패]` |
-| docker buildx, git, (Windows) WSL, Windows 빌드 번호 | `[주의]` |
+| docker buildx, git | `[주의]` |
 | Docker 가 쓸 수 있는 메모리 14 GB 미만 | `[주의]` |
 | Docker Hub 에서 이미지를 받아 컨테이너를 실행할 수 있는지 | `[실패]` |
 | 인터넷 접속: `registry-1.docker.io`, `ghcr.io`, `github.com`, `pypi.org`, `files.pythonhosted.org`, `assets.zilliz.com` (443 포트) | 접속되지 않는 주소마다 `[실패]` |
@@ -301,29 +259,30 @@ processors=16
 | Docker 데이터 디스크 여유 공간 60 GB 미만 (공식 측정 조건 미달) | `[참고]` — 소규모 동작 확인은 가능 |
 | CPU 16 코어 미만, 메모리 60 GB 미만 (공식 측정 조건 미달) | `[참고]` — 소규모 동작 확인은 가능 |
 
-디스크와 인터넷은 컨테이너를 띄울 장비 기준으로 확인해야 하므로, 그 장비의 Docker 에서 작은 점검용 컨테이너(`busybox:stable`, 약 2 MB)를
-한 번 실행해서 확인합니다. 처음 실행할 때 이 이미지를 Docker Hub 에서 내려받습니다. 원격 장비(구성 C)도 같은 방법으로 점검됩니다.
-Windows 의 Docker Desktop 은 가상 디스크 크기가 실제 드라이브보다 크게 보이므로, 실제 Windows 드라이브의 여유 공간도 함께 표시합니다.
+디스크, 인터넷, CPU 명령어는 컨테이너를 띄울 장비 기준으로 확인해야 하므로, 그 장비의 Docker 에서 작은 점검용 컨테이너(`busybox:stable`, 약 2 MB)를
+한 번 실행해서 확인합니다. 처음 실행할 때 이 이미지를 Docker Hub 에서 내려받습니다. ssh 로 조작하는 상대 장비도 같은 방법으로 점검됩니다.
 인터넷 접속은 각 주소의 443 포트에 직접 연결되는지를 봅니다. 프록시를 거쳐야만 나갈 수 있는 환경에서는 `[실패]` 로 나올 수 있습니다.
 
-`[실패]` 가 하나라도 있으면 명령이 종료 코드 1 로 끝납니다. 예:
+`[실패]` 가 하나라도 있으면 명령이 종료 코드 1 로 끝납니다. 방법 1 의 설정으로 장비 2 에서 실행한 예 (운영체제 줄은 장비에 따라 다릅니다):
 
 ```text
 ==> 이 장비 (명령을 입력하는 곳)
-  [정상] 운영체제: Ubuntu 22.04.5 LTS
-  [정상] git: 2.34.1
+  [정상] 운영체제: Rocky Linux 9.7 (Blue Onyx)
+  [정상] git: 2.47.3
   [정상] docker 명령: 29.10.2
   [정상] Docker Compose 5.8.1 (필요: 2.20 이상)
   [정상] docker buildx: v0.39.1
-  [정상] 설정 파일: config/test.env (역할 LOCAL_ROLE=all, 네트워크 bridge)
+  [정상] ssh 클라이언트 있음 (원격 장비 조작용)
+  [정상] 설정 파일: config/test.env (역할 LOCAL_ROLE=all, 네트워크 host)
 
-==> 서버 장비 의 Docker 엔진: (이 장비)
+==> 서버 장비 의 Docker 엔진: ssh://testuser@192.168.0.11
   [정상] Docker Engine 29.10.2 (필요: 24.0 이상)
   [정상] 컨테이너 종류: Linux
   [정상] CPU 아키텍처: x86_64
   [정상] CPU 16 코어
   [정상] Docker 가 쓸 수 있는 메모리 약 62 GB
   [정상] Docker Hub 에서 이미지 받기/컨테이너 실행 가능 (busybox:stable)
+  [정상] CPU 명령어: AVX2, FMA 지원
   [정상] Docker 데이터 디스크 여유 공간 약 180 GB (필요: 60 GB 이상)
   [정상] 인터넷 접속: registry-1.docker.io:443 (Docker Hub: 서버 이미지)
   [정상] 인터넷 접속: ghcr.io:443 (GitHub 컨테이너 저장소: 빌드 도구(uv))
@@ -332,6 +291,12 @@ Windows 의 Docker Desktop 은 가상 디스크 크기가 실제 드라이브보
   [정상] 인터넷 접속: files.pythonhosted.org:443 (PyPI: Python 패키지)
   [정상] 인터넷 접속: assets.zilliz.com:443 (데이터셋)
 
+==> 대기 서버 장비 의 Docker 엔진: (이 장비)
+  (서버 장비와 같은 항목)
+
+==> 클라이언트 장비 의 Docker 엔진: (이 장비)
+  (서버 장비와 같은 항목)
+
 점검 결과: 실패 없음 (주의 0 건) — 테스트를 진행할 수 있습니다.
 ```
 
@@ -339,14 +304,15 @@ Windows 의 Docker Desktop 은 가상 디스크 크기가 실제 드라이브보
 
 | 구분 | 내용 |
 |---|---|
-| 자동 설치 (Linux) | `tools/install_docker_ubuntu.sh`(Ubuntu) 또는 `tools/install_docker_rocky.sh`(Rocky Linux)가 Docker Engine, Compose·buildx 플러그인, git 을 설치 |
+| 자동 설치 (장비) | `tools/install_docker_ubuntu.sh`(Ubuntu) 또는 `tools/install_docker_rocky.sh`(Rocky Linux)가 Docker Engine, Compose·buildx 플러그인, git 을 설치 |
 | 자동 설치 (컨테이너 안) | Python 3.11, VectorDBBench, ODBC 등은 `build` 명령이 이미지 안에 설치 |
-| 점검만 함 | `doctor` 가 버전·사양·디스크 여유 공간·인터넷 접속을 확인하고 해결 방법을 안내. 다른 명령들도 실행 전에 docker 명령과 Compose 플러그인이 있는지 확인 |
-| 직접 해야 함 (Windows) | WSL 2, Docker Desktop, git 설치 — 관리자 권한, 약관 동의, 재부팅이 필요해서 자동화하지 않았습니다. 위 2.4절의 명령을 사용합니다 |
+| 점검만 함 | `doctor` 가 버전·사양·CPU 명령어·디스크 여유 공간·인터넷 접속을 확인하고 해결 방법을 안내 |
+| 직접 해야 함 | 방화벽 포트 열기([2.4](#24-방화벽에서-열어야-하는-포트)), ssh 키 등록([4.1](#41-방법-1--한-장비에서-ssh-로-두-장비를-조작-권장)) |
 
 ## 3. 저장소 받기와 설정 파일 만들기
 
-**Linux (Ubuntu, Rocky Linux)**
+[방법 1](#41-방법-1--한-장비에서-ssh-로-두-장비를-조작-권장) 은 장비 2 에서만, [방법 2](#42-방법-2--장비마다-따로-실행) 는 두 장비 모두에서 합니다.
+(Docker 설치 스크립트를 쓰려면 어느 방법이든 두 장비 모두에 저장소를 받습니다.)
 
 ```bash
 git clone https://github.com/hesslee/altivector-test.git
@@ -360,21 +326,7 @@ cd altivector-test
 cp config/test.env.example config/test.env
 ```
 
-**Windows PowerShell**
-
-```powershell
-git clone https://github.com/hesslee/altivector-test.git
-```
-
-```powershell
-cd altivector-test
-```
-
-```powershell
-Copy-Item config\test.env.example config\test.env
-```
-
-이후 모든 설정은 `config/test.env` 한 파일에서 합니다. 메모장이나 vi 등으로 열어 수정합니다.
+이후 모든 설정은 `config/test.env` 한 파일에서 합니다. vi 등으로 열어 수정합니다.
 
 > `config/test.env` 작성 규칙: `이름=값` 형식으로 쓰고, `=` 앞뒤에 공백을 넣지 않으며, 값에 따옴표·공백을 쓰지 않고,
 > 값 뒤에 주석을 붙이지 않습니다.
@@ -385,7 +337,7 @@ Copy-Item config\test.env.example config\test.env
 ./avtest.sh config
 ```
 
-## 4. 컨테이너를 어느 장비에 띄울지 정하기
+## 4. 실행 방식과 설정
 
 `config/test.env` 의 맨 위 항목들로 정합니다.
 
@@ -393,206 +345,113 @@ Copy-Item config\test.env.example config\test.env
 |---|---|
 | `SERVER_DOCKER_HOST` | `avt-db`, `avt-repl1` 을 띄울 장비의 Docker. 비우면 명령을 실행하는 이 장비 |
 | `CLIENT_DOCKER_HOST` | `avt-bench` 를 띄울 장비의 Docker. 비우면 이 장비 |
-| `LOCAL_ROLE` | 이 장비에서 다룰 범위. `all`(기본) / `server` / `standby` / `client` |
-| `REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR` | 이중화 노드를 서버 2대에 나눌 때 두 서버의 IP. 비우면 서버 1대 ([4.5](#45-이중화-노드를-서버-2대에-나누기)) |
-| `STANDBY_DOCKER_HOST` | 서버 2대일 때 `avt-repl2` 를 띄울 장비의 Docker |
-| `ALTIBASE_HOST`, `ALTIBASE_PORT` | `avt-bench` 가 DB 에 접속할 때 쓰는 주소와 포트 |
-| `NETWORK_MODE` | `bridge`(기본) 또는 `host`(Linux 전용) |
+| `STANDBY_DOCKER_HOST` | `avt-repl2` 를 띄울 장비의 Docker. 비우면 이 장비 |
+| `LOCAL_ROLE` | 이 장비에서 다룰 범위. `all` / `server` / `standby` / `client` |
+| `REPL_MASTER_ADDR`, `REPL_STANDBY_ADDR` | 이중화 마스터 노드(장비 1)와 대기 노드(장비 2)의 IP |
+| `ALTIBASE_HOST`, `ALTIBASE_PORT` | `avt-bench` 가 DB 에 접속할 때 쓰는 주소와 포트. 장비 1 의 IP 와 `21121` |
+| `NETWORK_MODE` | `bridge`(기본) 또는 `host` ([4.3](#43-네트워크-방식-network_mode)) |
 
-세 가지 구성 가운데 하나를 고릅니다. 이중화 노드를 서버 2대에 나누는 것은 어느 구성에나 더할 수 있습니다 (4.5).
+두 가지 방법 가운데 하나를 고릅니다. 측정 내용과 결과는 같습니다.
 
-### 4.1 구성 A — 장비 1대에 모두 띄우기
-
-동작 확인용, 또는 장비가 1대뿐일 때. 설정을 바꿀 필요가 없습니다 (기본값).
-
-```
-SERVER_DOCKER_HOST=
-CLIENT_DOCKER_HOST=
-LOCAL_ROLE=all
-ALTIBASE_HOST=host.docker.internal
-NETWORK_MODE=bridge
-```
-
-### 4.2 구성 B — 장비 2대, 장비마다 저장소를 받아 따로 실행
-
-서버 장비와 클라이언트 장비 **양쪽 모두에** 이 저장소를 clone 하고, 각자 `config/test.env` 를 만듭니다.
-테스트 파라미터(5~9번 항목)는 두 장비에서 같은 값으로 맞춥니다.
-
-서버 장비의 `config/test.env`:
-
-```
-SERVER_DOCKER_HOST=
-CLIENT_DOCKER_HOST=
-LOCAL_ROLE=server
-```
-
-클라이언트 장비의 `config/test.env` (`192.168.0.11` 자리에 서버 장비의 IP):
-
-```
-SERVER_DOCKER_HOST=
-CLIENT_DOCKER_HOST=
-LOCAL_ROLE=client
-ALTIBASE_HOST=192.168.0.11
-ALTIBASE_PORT=21121
-```
-
-서버 장비의 방화벽에서 TCP 21121 포트를 클라이언트 장비에 열어 두어야 합니다.
-
-이 구성에서 실행 순서는 다음과 같습니다 ([8.6절](#86-구성-b-장비-2대-따로-실행-에서의-전체-순서) 에 한 번 더 정리).
-
-| 순서 | 장비 | 명령 |
+| | 방법 1 (권장) | 방법 2 |
 |---|---|---|
-| 1 | 서버 | `./avtest.sh pull` → `./avtest.sh build` → `./avtest.sh up` |
-| 2 | 클라이언트 | `./avtest.sh pull` → `./avtest.sh build` → `./avtest.sh test search` → `./avtest.sh test streaming` |
-| 3 | 서버 | `./avtest.sh test repl-lag` → `./avtest.sh test repl-sync` → `./avtest.sh collect` |
-| 4 | 서버 → 클라이언트 | 서버의 `results/repl_lag`, `results/repl_sync`, `results/env` 폴더를 클라이언트의 `results/` 아래로 복사 |
-| 5 | 클라이언트 | `./avtest.sh report` |
+| 명령을 입력하는 곳 | 장비 2 한 곳 | 장비 1 과 장비 2 각각 |
+| 필요한 것 | 장비 2 → 장비 1 로 비밀번호 없는 ssh 접속 | 없음 (결과 폴더를 한 번 복사) |
+| 전체 테스트 | `test all` 한 번 | 장비를 오가며 순서대로 실행 |
 
-### 4.3 구성 C — 명령은 한 곳에서, 컨테이너는 원격 장비 2대에 (ssh)
+### 4.1 방법 1 — 한 장비에서 ssh 로 두 장비를 조작 (권장)
 
-명령을 입력하는 장비(Windows 또는 Linux, 서버/클라이언트 장비 중 하나여도 됨) 한 곳에서 두 장비의 Docker 를 ssh 로 조작합니다.
-`test all` 한 번으로 끝까지 진행되는 구성입니다.
+장비 2(클라이언트)에서 명령을 입력합니다. 장비 2 의 컨테이너는 직접 띄우고, 장비 1 의 컨테이너는 ssh 로 띄웁니다.
+`test all` 한 번으로 5개 지표를 모두 측정하고 결과표까지 만듭니다.
+
+장비 2 의 `config/test.env`:
 
 ```
-SERVER_DOCKER_HOST=ssh://ubuntu@192.168.0.11
-CLIENT_DOCKER_HOST=ssh://ubuntu@192.168.0.12
+SERVER_DOCKER_HOST=ssh://testuser@192.168.0.11
+CLIENT_DOCKER_HOST=
+STANDBY_DOCKER_HOST=
 LOCAL_ROLE=all
-ALTIBASE_HOST=192.168.0.11
-ALTIBASE_PORT=21121
-```
-
-**위 설정만으로는 이중화(지표 4, 5)가 서버 장비 한 대 안에서 측정됩니다.** `avt-repl1`, `avt-repl2` 가 둘 다 서버 장비에 뜨기 때문입니다.
-`test all` 은 5개 지표를 모두 측정하고 끝나지만, 이중화는 장비 2대 사이의 복제가 아닙니다.
-
-이중화까지 장비 2대에 나누려면 아래 세 줄을 더합니다. 클라이언트 장비(`192.168.0.12`)를 이중화 대기 서버로 같이 쓰는 설정입니다.
-이렇게 하면 `test all` 한 번으로 5개 지표가 모두 장비 2대에 걸쳐 측정됩니다 (자세한 내용과 열어야 하는 포트: [4.5](#45-이중화-노드를-서버-2대에-나누기)).
-
-```
-STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 REPL_MASTER_ADDR=192.168.0.11
 REPL_STANDBY_ADDR=192.168.0.12
+ALTIBASE_HOST=192.168.0.11
+ALTIBASE_PORT=21121
 ```
 
-| 테스트 | 192.168.0.11 | 192.168.0.12 |
-|---|---|---|
-| 검색·스트리밍 (지표 1, 2, 3) | 서버 (`avt-db`) | 클라이언트 (`avt-bench`) |
-| 이중화 (지표 4, 5) | 마스터 서버 (`avt-repl1`) | 대기 서버 (`avt-repl2`) |
+- `CLIENT_DOCKER_HOST`, `STANDBY_DOCKER_HOST` 를 비워 두면 `avt-bench` 와 `avt-repl2` 가 명령을 입력하는 장비 2 에 뜹니다.
+- `testuser` 는 장비 1 의 로그인 계정입니다. 그 계정이 `sudo` 없이 `docker` 를 쓸 수 있어야 합니다 (`docker` 그룹).
 
-조건:
-
-- 두 원격 장비에 Docker 가 설치되어 있고, 접속 계정(`ubuntu`)이 `sudo` 없이 `docker` 를 쓸 수 있을 것
-- 명령을 입력하는 장비에서 두 장비로 **비밀번호 입력 없이** ssh 접속이 될 것 (ssh 키)
-
-ssh 키 준비 (명령을 입력하는 장비에서, Windows PowerShell 과 Ubuntu 공통):
+장비 2 에서 장비 1 로 **비밀번호 입력 없이** ssh 접속이 되어야 합니다. 장비 2 에서 키를 만들고 장비 1 에 등록합니다.
 
 ```bash
 ssh-keygen -t ed25519
 ```
 
-Ubuntu 에서 공개키 등록:
-
 ```bash
-ssh-copy-id ubuntu@192.168.0.11
-```
-
-```bash
-ssh-copy-id ubuntu@192.168.0.12
-```
-
-Windows PowerShell 에서 공개키 등록 (장비마다 한 번씩):
-
-```powershell
-type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh ubuntu@192.168.0.11 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+ssh-copy-id testuser@192.168.0.11
 ```
 
 접속 확인 (비밀번호를 묻지 않고 Docker 버전이 나오면 정상):
 
 ```bash
-ssh ubuntu@192.168.0.11 docker version
+ssh testuser@192.168.0.11 docker version
 ```
 
-원격 장비 2대의 Docker 버전·사양까지 한 번에 점검:
+두 장비의 Docker 버전·사양까지 한 번에 점검:
 
 ```bash
 ./avtest.sh doctor
 ```
 
-### 4.4 네트워크 방식 (`NETWORK_MODE`)
+### 4.2 방법 2 — 장비마다 따로 실행
 
-컨테이너가 네트워크를 쓰는 방식을 정합니다. `config/test.env` 에 적습니다.
+두 장비 **모두에** 이 저장소를 받고 각자 `config/test.env` 를 만듭니다. ssh 키가 필요 없습니다.
+테스트 파라미터(`config/test.env` 의 3번 이후 항목)는 두 장비에서 같은 값으로 맞춥니다.
 
-| | `bridge` (기본값) | `host` |
-|---|---|---|
-| 컨테이너의 네트워크 | Docker 가 만든 가상 네트워크. 컨테이너마다 별도 IP | 장비의 네트워크를 그대로 사용. 별도 IP 없음 |
-| 포트 | 장비 포트와 컨테이너 포트를 Docker 가 중계. `avt-db` 의 21121 포트를 장비 포트로 내보냄 | 중계 없음. Altibase 가 장비의 포트를 직접 엶 |
-| 동작하는 곳 | 어디서나. Windows Docker Desktop 은 이 값만 사용 | Linux 전용 |
-| `ALTIBASE_HOST` | 기본값 `host.docker.internal` (서버가 다른 장비면 그 장비의 IP) | 서버 장비의 IP (구성 A 에서는 `127.0.0.1`) |
-
-- **공식 측정에는 `host` 를 권장합니다.** `bridge` 는 패킷이 Docker 의 가상 네트워크와 포트 변환(NAT)을 한 번 더 거칩니다.
-  지표 1 의 응답 속도가 수 ms 수준이라 이 중계 비용이 측정값에 섞일 수 있습니다.
-  `host` 는 이 단계가 없어 Docker 없이 직접 설치한 것과 같은 네트워크 조건이 됩니다.
-- `host` 에서는 컨테이너가 장비의 포트를 직접 씁니다. 그 장비에서 같은 포트(21121 등)를 이미 쓰는 프로그램이 있으면 충돌하므로 미리 비워 두세요.
-- 이중화 컨테이너(`avt-repl1`, `avt-repl2`)는 서버가 1대일 때 `NETWORK_MODE` 값과 관계없이 Docker 의 가상 네트워크로 서로 연결됩니다.
-  같은 장비 안의 연결이라 장비 밖으로 나가지 않습니다. 서버 2대에 나눌 때는 `NETWORK_MODE` 를 따릅니다 ([4.5](#45-이중화-노드를-서버-2대에-나누기)).
-
-### 4.5 이중화 노드를 서버 2대에 나누기
-
-지표 4, 5 를 **서버 2대(마스터 서버, 대기 서버)** 로 측정하는 구성입니다. 가장 정식에 가까운 방식입니다.
-두 주소를 비워 두면 서버 1대 구성이 되어 `avt-repl1`, `avt-repl2` 가 서버 장비에 함께 뜹니다.
+장비 1 의 `config/test.env`:
 
 ```
+SERVER_DOCKER_HOST=
+CLIENT_DOCKER_HOST=
+STANDBY_DOCKER_HOST=
+LOCAL_ROLE=server
 REPL_MASTER_ADDR=192.168.0.11
 REPL_STANDBY_ADDR=192.168.0.12
 ```
 
-- `REPL_MASTER_ADDR` 는 서버 장비(마스터)의 IP, `REPL_STANDBY_ADDR` 는 대기 서버 장비의 IP 입니다.
-- 위 예는 장비 2대 구성입니다. 검색·스트리밍 테스트에서 클라이언트였던 장비(`192.168.0.12`)를 이중화 테스트에서는 대기 서버로 씁니다.
-  대기 서버를 별도의 세 번째 장비에 두려면 그 장비의 IP 를 적으면 됩니다.
-- 두 서버가 서로 다음 포트로 접속할 수 있어야 합니다 (방화벽).
-
-  | 방향 | 포트 | 용도 |
-  |---|---|---|
-  | 마스터 → 대기 | `21132` (`REPL_STANDBY_PORT`) | 테스트 프로그램이 대기 노드에 접속 |
-  | 마스터 → 대기 | `31132` (`REPL_STANDBY_REPL_PORT`) | 복제 |
-  | 대기 → 마스터 | `31131` (`REPL_MASTER_REPL_PORT`) | 복제 |
-
-- 두 서버 사이의 연결은 `NETWORK_MODE` 를 따릅니다 ([4.4](#44-네트워크-방식-network_mode)).
-  `bridge` 면 위 포트를 장비 포트로 내보내 Docker 가 중계하고, `host` 면 두 컨테이너가 장비의 포트를 직접 엽니다.
-  공식 측정에는 `host` 를 권장합니다.
-
-대기 서버의 컨테이너를 띄우는 방법은 둘 중 하나입니다.
-
-**(가) 대기 서버에도 저장소를 받아 따로 실행** — 대기 서버의 `config/test.env` 에 위 두 주소와 `LOCAL_ROLE=standby` 를 적고:
-
-```bash
-./avtest.sh build
-```
-
-```bash
-./avtest.sh up
-```
-
-그다음 서버 장비(`LOCAL_ROLE=server` 또는 `all`, 같은 두 주소)에서 이중화 테스트를 실행합니다.
-
-```bash
-./avtest.sh test repl-lag
-```
-
-```bash
-./avtest.sh test repl-sync
-```
-
-**(나) 한 곳에서 ssh 로 조작** — 구성 C 처럼 대기 서버의 Docker 주소를 적습니다. `build`, `up`, `test` 가 대기 서버까지 함께 다룹니다.
+장비 2 의 `config/test.env`:
 
 ```
-STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
+SERVER_DOCKER_HOST=
+CLIENT_DOCKER_HOST=
+STANDBY_DOCKER_HOST=
+LOCAL_ROLE=client
+REPL_MASTER_ADDR=192.168.0.11
+REPL_STANDBY_ADDR=192.168.0.12
+ALTIBASE_HOST=192.168.0.11
+ALTIBASE_PORT=21121
 ```
 
-실제로 어떤 노드 사이에서 측정했는지는 종합 결과표의 "노드 배치" 줄과 `results/repl_*/command.txt` 에 남습니다.
+장비 2 는 검색·스트리밍 테스트에서는 `LOCAL_ROLE=client`, 이중화 테스트에서는 `LOCAL_ROLE=standby` 로 바꿔 씁니다.
+실행 순서는 [6.2](#62-방법-2-의-순서) 에 있습니다.
+
+### 4.3 네트워크 방식 (`NETWORK_MODE`)
+
+컨테이너가 네트워크를 쓰는 방식을 정합니다. 방법 2 에서는 두 장비에 같은 값을 적습니다.
+
+| | `bridge` (기본값) | `host` |
+|---|---|---|
+| 컨테이너의 네트워크 | Docker 가 만든 가상 네트워크. 컨테이너마다 별도 IP | 장비의 네트워크를 그대로 사용. 별도 IP 없음 |
+| 포트 | 장비 포트와 컨테이너 포트를 Docker 가 중계 | 중계 없음. Altibase 가 장비의 포트를 직접 엶 |
+
+- **공식 측정에는 `host` 를 권장합니다.** `bridge` 는 패킷이 Docker 의 가상 네트워크와 포트 변환(NAT)을 한 번 더 거칩니다.
+  지표 1 의 응답 속도가 수 ms 수준이라 이 중계 비용이 측정값에 섞일 수 있습니다.
+  `host` 는 이 단계가 없어 Docker 없이 직접 설치한 것과 같은 네트워크 조건이 됩니다.
+- `host` 에서는 컨테이너가 장비의 포트를 직접 씁니다. 그 장비에서 같은 포트(21121, 21131, 31131, 21132, 31132)를 이미 쓰는 프로그램이 있으면
+  충돌하므로 미리 비워 두세요. 방화벽에서도 [2.4](#24-방화벽에서-열어야-하는-포트)의 포트를 반드시 열어야 합니다.
 
 ## 5. 이미지 준비
 
-서버 이미지를 내려받습니다 (약 750 MB).
+서버 이미지를 내려받습니다 (약 460 MB).
 
 ```bash
 ./avtest.sh pull
@@ -604,9 +463,13 @@ STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 ./avtest.sh build
 ```
 
-## 6. 전체 테스트 한 번에 실행
+방법 1 에서는 장비 2 에서 한 번 실행하면 두 장비의 이미지가 모두 준비됩니다. 방법 2 에서는 두 장비에서 각각 실행합니다.
 
-(구성 A 또는 구성 C)
+## 6. 전체 테스트 실행
+
+### 6.1 방법 1 의 순서
+
+장비 2 에서:
 
 ```bash
 ./avtest.sh test all
@@ -614,11 +477,45 @@ STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 
 이 명령이 하는 일:
 
-1. `avt-db`, `avt-bench` 기동 → `search` (지표 1, 2) → `streaming` (지표 3)
-2. `avt-repl2`(대기 노드), `avt-repl1`(마스터 노드) 기동 → `repl-lag` (지표 5) → `repl-sync` (지표 4)
-3. 종합 결과표 생성, 모든 결과를 `results/` 로 복사
+1. `avt-db`(장비 1), `avt-bench`(장비 2) 기동 → `search` (지표 1, 2) → `streaming` (지표 3)
+2. `avt-repl2`(장비 2), `avt-repl1`(장비 1) 기동 → `repl-lag` (지표 5) → `repl-sync` (지표 4)
+3. 종합 결과표 생성, 모든 결과를 장비 2 의 `results/` 로 복사
 
-끝나면 화면에 종합 결과표가 출력됩니다. 파일로는 다음 위치에 있습니다.
+오래 걸리므로 터미널이 끊겨도 계속 돌도록 다음과 같이 실행하는 것을 권합니다.
+
+```bash
+nohup ./avtest.sh test all > test_all.log 2>&1 &
+```
+
+```bash
+tail -f test_all.log
+```
+
+테스트가 중간에 끊겼다면 끝난 테스트는 다시 하지 않아도 됩니다. 남은 테스트만 개별 실행([8장](#8-개별-테스트-실행과-결과-확인))한 뒤
+`./avtest.sh report` 로 결과표를 다시 만들면 됩니다.
+
+### 6.2 방법 2 의 순서
+
+| 순서 | 장비 | 할 일 |
+|---|---|---|
+| 1 | 장비 1 | `./avtest.sh pull` → `./avtest.sh build` → `./avtest.sh up` |
+| 2 | 장비 2 | `./avtest.sh pull` → `./avtest.sh build` → `./avtest.sh test search` → `./avtest.sh test streaming` |
+| 3 | 장비 2 | `config/test.env` 의 `LOCAL_ROLE` 을 `standby` 로 바꾸고 `./avtest.sh up` (대기 노드 `avt-repl2` 기동) |
+| 4 | 장비 1 | `./avtest.sh test repl-lag` → `./avtest.sh test repl-sync` → `./avtest.sh collect` |
+| 5 | 장비 1 | 결과 폴더를 장비 2 로 복사 (아래 `scp` 명령) |
+| 6 | 장비 2 | `LOCAL_ROLE` 을 `client` 로 되돌리고 `./avtest.sh report` |
+
+5번의 복사 명령 (장비 1 의 저장소 폴더에서 실행. `testuser@192.168.0.12:altivector-test` 는 장비 2 의 계정, 주소, 저장소 위치):
+
+```bash
+scp -r results/repl_lag results/repl_sync results/env testuser@192.168.0.12:altivector-test/results/
+```
+
+(`scp` 는 장비 2 계정의 비밀번호를 묻습니다. USB 등 다른 방법으로 세 폴더를 장비 2 의 `results/` 아래에 옮겨도 됩니다.)
+
+### 6.3 결과표
+
+끝나면 화면에 종합 결과표가 출력됩니다. 파일로는 장비 2 의 다음 위치에 있습니다.
 
 | 파일 | 설명 |
 |---|---|
@@ -639,7 +536,9 @@ STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 
 (위 숫자는 표의 모양을 보여 주기 위한 예시이며 실제 측정값이 아닙니다.)
 
-### 소요 시간 (공식 조건: Cohere 100만 건, 10회 반복. 대략값)
+이중화를 실제로 어떤 노드 사이에서 측정했는지는 결과표의 "노드 배치" 줄과 `results/repl_*/command.txt` 에 남습니다.
+
+### 6.4 소요 시간 (공식 조건: Cohere 100만 건, 10회 반복. 대략값)
 
 | 테스트 | 대략 소요 시간 | 설명 |
 |---|---|---|
@@ -648,25 +547,10 @@ STANDBY_DOCKER_HOST=ssh://ubuntu@192.168.0.12
 | `repl-lag` | 1 ~ 2 분 | |
 | `repl-sync` | 10 ~ 30 분 | 회차마다 삽입 → kill → 재기동 → 비교 |
 
-오래 걸리므로 Ubuntu 에서는 터미널이 끊겨도 계속 돌도록 다음과 같이 실행하는 것을 권합니다.
-
-```bash
-nohup ./avtest.sh test all > test_all.log 2>&1 &
-```
-
-```bash
-tail -f test_all.log
-```
-
-Windows 에서는 PowerShell 창을 닫지 말고, 전원 옵션에서 절전 모드를 꺼 두세요.
-
-테스트가 중간에 끊겼다면 끝난 테스트는 다시 하지 않아도 됩니다. 남은 테스트만 개별 실행([8장](#8-개별-테스트-실행과-결과-확인))한 뒤
-`./avtest.sh report` 로 결과표를 다시 만들면 됩니다.
-
 ## 7. 빠른 동작 확인 (소규모 설정)
 
 공식 측정 전에 전체 흐름이 도는지 20~30분 안에 확인하는 방법입니다.
-`config/test.env` 에서 다음 항목만 바꿉니다 (메모리 16 GB 장비 1대 기준).
+`config/test.env` 에서 다음 항목만 바꿉니다 (방법 2 에서는 두 장비 모두).
 
 ```
 DB_MEM_MAX_DB_SIZE=4G
@@ -687,9 +571,7 @@ STREAM_REPEAT=1
 `STREAM_INSERT_RATE=100`: 5만 건짜리 작은 데이터셋을 초당 500 row 로 넣으면 100초 만에 끝나서 측정 단계 사이에
 동시 검색을 돌릴 시간이 모자랍니다. 그래서 동작 확인 때만 삽입 속도를 낮춥니다.)
 
-```bash
-./avtest.sh test all
-```
+그다음 [6장](#6-전체-테스트-실행)의 순서대로 실행합니다.
 
 이 설정의 결과표는 유효 수행 횟수가 2회이고 데이터셋도 다르므로 **공식 결과가 아닙니다.**
 공식 측정 전에 값을 원래대로 돌리고(견본 파일 `config/test.env.example` 참고) 이전 데이터를 지웁니다.
@@ -700,7 +582,8 @@ STREAM_REPEAT=1
 
 ## 8. 개별 테스트 실행과 결과 확인
 
-각 테스트는 따로 실행할 수 있습니다. 실행할 때마다 해당 테스트의 이전 결과는
+각 테스트는 따로 실행할 수 있습니다. 방법 1 에서는 모두 장비 2 에서 실행하고, 방법 2 에서는 `search`, `streaming`, `report` 는 장비 2 에서,
+`repl-lag`, `repl-sync` 는 장비 1 에서 실행합니다 ([6.2](#62-방법-2-의-순서)). 실행할 때마다 해당 테스트의 이전 결과는
 `results/_archive/<날짜_시각>/` 로 옮겨지고 새 결과가 만들어집니다.
 
 개별 테스트 뒤에 종합 결과표를 갱신하고 결과를 `results/` 로 가져오려면:
@@ -742,16 +625,10 @@ STREAM_REPEAT=1
   | `run_NN/vectordb_bench.log` | VectorDBBench 로그 파일 |
   | `run_NN/vdbbench_result/Altibase/result_*.json` | VectorDBBench 가 만든 결과 파일. `recall`, `serial_latency_p99` 등 |
 
-- 눈으로 확인하는 가장 빠른 방법 (Ubuntu):
+- 눈으로 확인하는 가장 빠른 방법:
 
   ```bash
   grep -h "avg_latency=" results/search/run_*/console.log
-  ```
-
-  Windows PowerShell:
-
-  ```powershell
-  Select-String -Path results\search\run_*\console.log -Pattern "avg_latency="
   ```
 
 ### 8.2 지표 3 — 스트리밍 검색 처리량 (`streaming`)
@@ -823,16 +700,10 @@ STREAM_REPEAT=1
   | `altibase_failback_out/cycle_NN_master_after.tsv` | 재기동 후 마스터노드의 전체 row |
   | `altibase_failback_out/cycle_NN_diff.txt` | 차이가 있을 때만 생성 |
 
-- 두 파일이 완전히 같은지 직접 확인 (Ubuntu). 아무것도 출력되지 않으면 동일합니다.
+- 두 파일이 완전히 같은지 직접 확인. 아무것도 출력되지 않으면 동일합니다.
 
   ```bash
   diff results/repl_sync/altibase_failback_out/cycle_01_standby_before.tsv results/repl_sync/altibase_failback_out/cycle_01_master_after.tsv
-  ```
-
-  Windows PowerShell (두 해시 값이 같으면 동일):
-
-  ```powershell
-  Get-FileHash results\repl_sync\altibase_failback_out\cycle_01_*.tsv
   ```
 
 - 참고: 마스터를 강제 종료하는 순간 `output.log` 에 `pyodbc.Error: ('HY000', 'The driver did not supply an error!')`
@@ -866,66 +737,6 @@ STREAM_REPEAT=1
 
 `results/` 아래 4개 테스트의 `summary.json` 을 읽어 결과표를 다시 만듭니다. 아직 실행하지 않은 테스트는 `미수행` 으로 표시됩니다.
 
-### 8.6 구성 B (장비 2대, 따로 실행) 에서의 전체 순서
-
-**서버 장비**
-
-```bash
-./avtest.sh pull
-```
-
-```bash
-./avtest.sh build
-```
-
-```bash
-./avtest.sh up
-```
-
-**클라이언트 장비**
-
-```bash
-./avtest.sh pull
-```
-
-```bash
-./avtest.sh build
-```
-
-```bash
-./avtest.sh test search
-```
-
-```bash
-./avtest.sh test streaming
-```
-
-**서버 장비**
-
-```bash
-./avtest.sh test repl-lag
-```
-
-```bash
-./avtest.sh test repl-sync
-```
-
-```bash
-./avtest.sh collect
-```
-
-**서버 장비 → 클라이언트 장비로 결과 복사** (서버 장비에서 실행. `ubuntu@192.168.0.12:altivector-test` 는 클라이언트 장비의 계정, 주소, 저장소 위치)
-
-```bash
-scp -r results/repl_lag results/repl_sync results/env ubuntu@192.168.0.12:altivector-test/results/
-```
-
-**클라이언트 장비**
-
-```bash
-./avtest.sh report
-```
-
 ## 9. DB 에 직접 접속해서 확인하기
 
 테스트 중이나 테스트 후에 DB 안의 데이터를 직접 조회할 수 있습니다 (계정 `sys`, 비밀번호 `MANAGER`).
@@ -936,7 +747,7 @@ scp -r results/repl_lag results/repl_sync results/env ubuntu@192.168.0.12:altive
 ./avtest.sh sql db
 ```
 
-이중화 마스터 / 대기:
+이중화 마스터 / 대기 (방법 2 에서는 `repl1` 은 장비 1 에서, `repl2` 는 장비 2 에서 `LOCAL_ROLE=standby` 일 때):
 
 ```bash
 ./avtest.sh sql repl1
@@ -968,7 +779,7 @@ isql 을 끝낼 때는 `quit;` 를 입력합니다.
 ./avtest.sh shell bench
 ```
 
-(`db`, `repl` 도 가능. 나올 때는 `exit`)
+(`db`, `repl1`, `repl2` 도 가능. 나올 때는 `exit`)
 
 ## 10. 테스트 파라미터
 
@@ -990,6 +801,7 @@ isql 을 끝낼 때는 `quit;` 를 입력합니다.
 | `STREAM_CONCURRENCIES` | `5,10` | 동시 검색 접속 수. QPS 는 이 중 최댓값 |
 | `STREAM_PRECREATE_INDEX` | `1` | (`STREAM_PRELOAD_ROWS=0` 일 때만) 삽입 전에 빈 테이블에 HNSW 인덱스를 만들어 둠 (VectorDBBench 의 `--create-index-before-load`) |
 | `REPL_LAG_ROWS` | `1000` | 회차당 삽입 row 수 |
+| `REPL_LAG_DIM`, `REPL_SYNC_DIM` | `768` | 이중화 테스트에 쓰는 벡터의 차원 (검색·스트리밍 데이터셋과 같은 768차원) |
 | `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` | 삽입 스레드 수 × 스레드당 초당 row 수 = 초당 500 row |
 | `TARGET_*` | | 합격 기준 (목표치) |
 
@@ -1016,22 +828,26 @@ DB 데이터와 결과 볼륨까지 삭제 (명령을 실행한 장비의 `resul
 ./avtest.sh clean --all
 ```
 
+방법 1 에서는 장비 2 에서 한 번 실행하면 두 장비가 모두 정리됩니다. 방법 2 에서는 두 장비에서 각각 실행합니다.
+장비 2 는 `LOCAL_ROLE=client` 일 때 `avt-bench` 를, `LOCAL_ROLE=standby` 일 때 `avt-repl2` 를 다루므로 두 값으로 한 번씩 실행합니다.
+
 ## 12. 문제 해결
 
 | 증상 | 확인 / 조치 |
 |---|---|
 | `config/test.env 파일이 없습니다` | [3장](#3-저장소-받기와-설정-파일-만들기) 의 복사 명령 실행 |
+| `doctor` 에 `CPU 가 지원하지 않는 명령어: avx2` (또는 `fma`) | 그 장비의 CPU 가 AVX2·FMA 를 지원하지 않아 altivector 서버를 띄울 수 없습니다. 지원하는 장비를 쓰세요 ([2.1](#21-장비-사양-공식-측정-조건)). 가상머신이면 CPU 명령어를 가리지 않도록 설정 |
+| `avt-db`, `avt-repl1`, `avt-repl2` 가 시작하자마자 종료되고 로그에 AVX2 또는 FMA 관련 메시지가 있음 | 위와 같음. `./avtest.sh logs db` 로 메시지 확인 |
 | `pull` 에서 이미지를 못 받음 | 인터넷/프록시 확인. `docker pull hesslee/altivector:latest` 를 직접 실행해 오류 확인 |
 | `avt-db 기동 실패` | `./avtest.sh logs db`. 메모리가 부족하면 `DB_MEM_MAX_DB_SIZE`, `DB_SHM_SIZE` 를 장비에 맞게 줄임 |
 | `avt-repl1` / `avt-repl2` 기동 실패 | `./avtest.sh logs repl1` (또는 `repl2`). `REPL_MEM_MAX_DB_SIZE`, `REPL_SHM_SIZE` 확인 |
-| 이중화 테스트에서 `대기 노드 접속 실패` | 대기 노드가 떠 있는지(`status`), 서버 2대 구성이면 `REPL_STANDBY_ADDR` 와 방화벽(4.5 의 포트) 확인 |
-| `클라이언트 컨테이너에서 DB 에 접속할 수 없습니다` | `ALTIBASE_HOST` 가 서버 장비 IP 인지, 서버 방화벽에서 21121 포트가 열렸는지, 서버에서 `./avtest.sh status` 로 `avt-db` 가 `healthy` 인지 확인 |
-| 포트 21121 이 이미 사용 중 | `config/test.env` 의 `ALTIBASE_PORT` 를 다른 값(예: 21131)으로 바꾸고 `./avtest.sh down` 후 다시 실행 |
+| 이중화 테스트에서 `대기 노드 접속 실패` | 대기 노드가 떠 있는지(`status`), `REPL_STANDBY_ADDR` 와 방화벽([2.4](#24-방화벽에서-열어야-하는-포트)) 확인. 방법 2 라면 장비 2 에서 [6.2](#62-방법-2-의-순서)의 3번을 했는지 확인 |
+| `클라이언트 컨테이너에서 DB 에 접속할 수 없습니다` | `ALTIBASE_HOST` 가 장비 1 의 IP 인지, 장비 1 의 방화벽에서 21121 포트가 열렸는지, `./avtest.sh status` 로 `avt-db` 가 `healthy` 인지 확인 |
+| 포트 21121 이 이미 사용 중 | `config/test.env` 의 `ALTIBASE_PORT` 를 다른 값(예: 21141)으로 바꾸고 `./avtest.sh down` 후 다시 실행 |
 | 데이터셋 내려받기가 매우 느림 / 실패 | `assets.zilliz.com` 접속 확인. 다시 실행하면 이어서 받음. 받은 파일은 `avtest_avt_dataset` 볼륨에 남아 재사용됨 |
-| Windows 에서 `.\avtest.ps1` 실행이 막힘 | `.\avtest.cmd` 를 사용 (실행 정책을 이 명령에 한해 우회) |
-| Windows 에서 한글이 깨져 보임 | Windows Terminal 또는 PowerShell 창의 글꼴을 한글 지원 글꼴로 변경. 결과 파일(`REPORT.html`)은 정상 |
 | 테스트가 `수행 미완료` 로 나옴 | 일부 회차가 실패한 것. 해당 테스트 폴더의 `summary.json` 의 `error`, `run_NN/console.log` 확인 후 그 테스트만 다시 실행 |
-| 원격 장비(구성 C) 접속 실패 | `ssh 계정@주소 docker version` 이 비밀번호 없이 되는지 확인 |
+| 방법 1 에서 장비 1 접속 실패 | `ssh testuser@192.168.0.11 docker version` 이 비밀번호 없이 되는지 확인 ([4.1](#41-방법-1--한-장비에서-ssh-로-두-장비를-조작-권장)) |
+| `LOCAL_ROLE=... 입니다. 이 작업(...)은 ... 장비에서 실행하세요` | 방법 2 에서 그 장비의 역할에 맞지 않는 명령을 실행한 것. [6.2](#62-방법-2-의-순서)의 순서와 `LOCAL_ROLE` 값 확인 |
 
 로그 보기:
 

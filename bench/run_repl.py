@@ -172,7 +172,7 @@ LAG_LINE = re.compile(
 def run_lag():
     d = c.fresh_test_dir("repl_lag")
     settings = {"LR_ROWS": c.env("REPL_LAG_ROWS", "1000"), "LR_CYCLES": str(c.repeat("REPL_LAG_CYCLES")),
-                "LR_DIM": c.env("REPL_LAG_DIM", "128")}
+                "LR_DIM": c.env("REPL_LAG_DIM", "768")}
     layout = instance_layout()
     log_path = os.path.join(d, "output.log")
     sys.stdout = c.Tee(log_path)
@@ -200,7 +200,7 @@ def finish_lag(d, log_path, rc):
     s = {
         "test": "repl_lag", "finished": True, "time": c.now(), "exit_code": rc,
         "planned_cycles": planned, "ok_cycles": len(cycles),
-        "params": {"rows": c.env_int("REPL_LAG_ROWS", 1000), "dim": c.env_int("REPL_LAG_DIM", 128)},
+        "params": {"rows": c.env_int("REPL_LAG_ROWS", 1000), "dim": c.env_int("REPL_LAG_DIM", 768)},
         "nodes": node_info(),
         "avg_insert_s": c.mean([x["insert_s"] for x in cycles]),
         "avg_replicate_s": c.mean([x["replicate_s"] for x in cycles]),
@@ -231,7 +231,7 @@ def run_sync():
     loaders = c.env("REPL_SYNC_LOADERS", "10")
     rate = c.env("REPL_SYNC_RATE_PER_LOADER", "50")
     settings = {"FB_CYCLES": str(c.repeat("REPL_SYNC_CYCLES")), "FB_LOADERS": loaders, "FB_RATE": rate,
-                "FB_DIM": c.env("REPL_SYNC_DIM", "128"),
+                "FB_DIM": c.env("REPL_SYNC_DIM", "768"),
                 "FB_PRE_KILL_MIN": c.env("REPL_SYNC_PRE_KILL_MIN", "5.001"),
                 "FB_PRE_KILL_MAX": c.env("REPL_SYNC_PRE_KILL_MAX", "9.999"),
                 "FB_OUTDIR": outdir}
@@ -272,7 +272,7 @@ def finish_sync(d, outdir, rc):
         "params": {"loaders": c.env_int("REPL_SYNC_LOADERS", 10),
                    "rate_per_loader": c.env_int("REPL_SYNC_RATE_PER_LOADER", 50),
                    "total_rate": c.env_int("REPL_SYNC_LOADERS", 10) * c.env_int("REPL_SYNC_RATE_PER_LOADER", 50),
-                   "dim": c.env_int("REPL_SYNC_DIM", 128)},
+                   "dim": c.env_int("REPL_SYNC_DIM", 768)},
         "nodes": node_info(),
         "avg_match_pct": c.mean([x["match_pct"] for x in cycles]),
         "cycles": cycles,

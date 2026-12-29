@@ -4,6 +4,10 @@ set -euo pipefail
 # 지원 환경 확인: Ubuntu(apt) 또는 Rocky Linux(dnf), x86_64
 [ "$(uname -s)" = "Linux" ] || { echo "오류: Linux(Ubuntu, Rocky Linux) 에서만 실행할 수 있습니다." >&2; exit 1; }
 [ "$(uname -m)" = "x86_64" ] || { echo "오류: x86_64 장비가 필요합니다 (현재: $(uname -m)). Altibase 패키지가 x86_64 전용입니다." >&2; exit 1; }
+# Altibase(altivector) 서버는 AVX2, FMA 명령을 지원하는 CPU 에서만 시작한다.
+for f in avx2 fma; do
+    grep -qw "$f" /proc/cpuinfo || { echo "오류: 이 장비의 CPU 가 $f 명령을 지원하지 않습니다. Altibase(altivector) 서버는 AVX2 와 FMA 를 지원하는 x86_64 CPU 에서만 시작합니다." >&2; exit 1; }
+done
 if command -v apt-get >/dev/null 2>&1; then PKG=apt
 elif command -v dnf >/dev/null 2>&1; then PKG=dnf
 else echo "오류: apt-get 도 dnf 도 없습니다. Ubuntu 22.04 / 24.04 / 26.04 또는 Rocky Linux 9 에서 실행하세요." >&2; exit 1; fi
@@ -30,7 +34,7 @@ if [ ! -e "$LIBDIR/libodbcinst.so" ] && [ -e "$LIBDIR/libodbcinst.so.2" ]; then
 fi
 echo "==> 확인"
 echo "    OS      : $(. /etc/os-release && echo "$PRETTY_NAME")"
-echo "    CPU     : $(nproc) 코어"
+echo "    CPU     : $(nproc) 코어 (AVX2, FMA 지원)"
 echo "    메모리  : $(awk '/MemTotal/ {printf "%.1f GB", $2/1024/1024}' /proc/meminfo)"
 echo "    열 수 있는 파일 수(ulimit -n): $(ulimit -n)   (4096 보다 작으면 'ulimit -n 65536' 권장)"
 echo "완료. 다음: ./manual/02_get_package.sh"

@@ -3,10 +3,11 @@
 **altivector** (Altibase + VECTOR 자료형 + HNSW 벡터 인덱스)의 성능을 외부 심사기관이 직접 재현·검증할 수 있도록 만든 테스트 키트입니다.
 
 - 이 저장소를 `git clone` 한 뒤 명령 몇 개로 **전체 테스트 실행 → 종합 결과표 확인**까지 할 수 있습니다.
-- 명령을 실행하는 장비는 **Windows** 또는 **Linux**(Ubuntu, Rocky Linux) 어느 쪽이든 됩니다.
-- altivector 서버와 테스트 프로그램(VectorDBBench)은 항상 **Linux** 위에서 동작합니다
-  (Ubuntu 22.04 기반 Docker 컨테이너, 또는 Ubuntu / Rocky Linux 장비에 직접 설치).
-  Docker 방식에서는 장비의 OS 가 Rocky Linux 여도 컨테이너 안은 Ubuntu 22.04 그대로입니다.
+- 정식 테스트는 **Linux 장비 2대**(Ubuntu 또는 Rocky Linux, x86_64)로 합니다. 검색·스트리밍 테스트에서는 서버와 클라이언트,
+  이중화 테스트에서는 마스터 서버와 대기 서버 역할을 맡습니다.
+- altivector 서버와 테스트 프로그램(VectorDBBench)은 Docker 컨테이너로 띄우거나 장비에 직접 설치합니다.
+  Docker 방식에서는 장비의 OS 와 관계없이 컨테이너 안이 Ubuntu 22.04 입니다.
+- altivector 서버는 **AVX2 와 FMA 명령을 지원하는 x86_64 CPU** 에서만 시작합니다.
 - 테스트 프로그램은 공개 저장소 [hesslee/VectorDBBench](https://github.com/hesslee/VectorDBBench)
   ([zilliztech/VectorDBBench](https://github.com/zilliztech/VectorDBBench) 에 Altibase 를 추가한 것)를 수정 없이 그대로 사용합니다.
 
@@ -14,9 +15,11 @@
 
 | 문서 | 내용 |
 |---|---|
-| [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) | **Docker 로 테스트하기** (권장). 장비 배치 설정, 전체/개별 테스트, 결과와 원천자료 확인 방법 |
-| [docs/TEST_GUIDE_MANUAL.md](docs/TEST_GUIDE_MANUAL.md) | **Docker 없이 Linux(Ubuntu, Rocky Linux)에 직접 설치해서 테스트하기** |
+| [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) | **Docker 로 테스트하기** (권장). Linux 장비 2대. 준비 사항, 설정, 전체/개별 테스트, 결과와 원천자료 확인 방법 |
+| [docs/TEST_GUIDE_MANUAL.md](docs/TEST_GUIDE_MANUAL.md) | **Docker 없이 직접 설치해서 테스트하기**. Linux 장비 2대 |
+| [docs/TEST_GUIDE_ETC.md](docs/TEST_GUIDE_ETC.md) | 그 밖의 방법: 장비 1대로 동작 확인, Windows 에서 실행, 제3의 장비에서 ssh 로 조작 등 (공식 측정 조건 아님) |
 | [docs/RESULTS_GUIDE.md](docs/RESULTS_GUIDE.md) | 결과표 읽는 법, 지표별 계산 방법, 원천자료 파일 설명, 직접 검증하는 방법 |
+| [docs/VECTOR_USER_MANUAL.md](docs/VECTOR_USER_MANUAL.md) | altivector 사용자 매뉴얼: VECTOR 자료형, 벡터 함수, HNSW 인덱스, KNN 질의, 튜닝, 이중화, 제약 사항 |
 
 ---
 
@@ -53,41 +56,56 @@
 
 ---
 
-## 4. 빠른 시작 (Docker, 장비 1대)
+## 4. 빠른 시작 (Docker, Linux 장비 2대)
 
-먼저 Docker 와 git 이 설치되어 있어야 합니다.
+장비 1(`192.168.0.11`)은 서버·이중화 마스터, 장비 2(`192.168.0.12`)는 클라이언트·이중화 대기입니다. 명령은 장비 2 에서 입력하고,
+장비 1 의 컨테이너는 ssh 로 띄웁니다. 주소와 계정(`testuser`)은 실제 값으로 바꿉니다.
 
-| | Ubuntu 22.04 / 24.04 / 26.04 (x86_64) | Rocky Linux 9 (x86_64) | Windows 10 22H2 이상 / 11 (x86_64) |
-|---|---|---|---|
-| 필요 버전 | Docker Engine 24.0 이상, Compose 플러그인 v2.20 이상 | 같음 | Docker Desktop 4.22 이상 (WSL 2 방식) |
-| 설치 | `sudo apt-get install -y git` 후 저장소의 `./tools/install_docker_ubuntu.sh` | `sudo dnf install -y git` 후 저장소의 `./tools/install_docker_rocky.sh` | 관리자 PowerShell: `wsl --install --no-distribution`, `winget install -e --id Docker.DockerDesktop`, `winget install -e --id Git.Git` |
-| 점검 | `./avtest.sh doctor` | `./avtest.sh doctor` | `.\avtest.cmd doctor` |
+**1) 두 장비 모두**: git 과 Docker 설치 (Docker Engine 24.0 이상, Compose 플러그인 v2.20 이상)
 
-자세한 준비 사항과 장비 2대 구성은 [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) 를 보세요.
-
-### Windows (PowerShell)
-
-```powershell
-git clone https://github.com/hesslee/altivector-test.git
-cd altivector-test
-Copy-Item config\test.env.example config\test.env
-.\avtest.cmd doctor
-.\avtest.cmd pull
-.\avtest.cmd build
-.\avtest.cmd test all
-```
-
-### Linux (Ubuntu, Rocky Linux)
+| | Ubuntu 22.04 / 24.04 / 26.04 | Rocky Linux 9 |
+|---|---|---|
+| git | `sudo apt-get update && sudo apt-get install -y git` | `sudo dnf install -y git` |
+| Docker (저장소 폴더에서) | `./tools/install_docker_ubuntu.sh` | `./tools/install_docker_rocky.sh` |
 
 ```bash
 git clone https://github.com/hesslee/altivector-test.git
 cd altivector-test
+```
+
+설치 스크립트를 실행한 뒤에는 로그아웃했다가 다시 로그인합니다. 방화벽이 켜져 있으면
+[포트](docs/TEST_GUIDE_DOCKER.md#24-방화벽에서-열어야-하는-포트)를 엽니다.
+
+**2) 장비 2**: 장비 1 로 비밀번호 없이 ssh 접속되게 하기
+
+```bash
+ssh-keygen -t ed25519
+ssh-copy-id testuser@192.168.0.11
+```
+
+**3) 장비 2**: 설정 파일을 만들고 맨 위 항목을 다음과 같이 적기
+
+```bash
 cp config/test.env.example config/test.env
+```
+
+```
+SERVER_DOCKER_HOST=ssh://testuser@192.168.0.11
+REPL_MASTER_ADDR=192.168.0.11
+REPL_STANDBY_ADDR=192.168.0.12
+ALTIBASE_HOST=192.168.0.11
+```
+
+**4) 장비 2**: 점검, 이미지 준비, 전체 테스트
+
+```bash
 ./avtest.sh doctor
 ./avtest.sh pull
 ./avtest.sh build
 ./avtest.sh test all
 ```
+
+ssh 키 없이 장비마다 따로 실행하는 방법과 자세한 설명은 [docs/TEST_GUIDE_DOCKER.md](docs/TEST_GUIDE_DOCKER.md) 에 있습니다.
 
 `test all` 이 끝나면 화면에 종합 결과표가 출력되고, 같은 내용과 모든 원천자료가 `results/` 폴더에 저장됩니다.
 
@@ -109,7 +127,8 @@ results/
 ## 5. 저장소 구성
 
 ```
-avtest.sh / avtest.ps1 / avtest.cmd   실행기 (Linux / Windows)
+avtest.sh                             실행기 (Linux)
+avtest.ps1 / avtest.cmd               실행기 (Windows. docs/TEST_GUIDE_ETC.md)
 config/test.env.example               설정 파일 견본 (장비 배치, 테스트 파라미터, 합격 기준)
 docker/                               컨테이너 구성 (compose, 벤치 이미지 Dockerfile)
 bench/                                컨테이너 안(또는 수동 설치 장비)에서 도는 테스트 스크립트
@@ -120,13 +139,13 @@ bench/                                컨테이너 안(또는 수동 설치 장�
 tools/install_docker_ubuntu.sh        Ubuntu 에 Docker Engine + Compose 플러그인 + git 설치
 tools/install_docker_rocky.sh         Rocky Linux 에 같은 것을 설치
 manual/                               Docker 없이 Linux 장비에 직접 설치할 때 쓰는 스크립트
-docs/                                 사용자 가이드
+docs/                                 테스트 가이드, 결과 가이드, altivector 사용자 매뉴얼
 ```
 
 ## 6. 구성 요소와 출처
 
 | 구성 요소 | 출처 | 비고 |
 |---|---|---|
-| altivector 서버 | Docker Hub `hesslee/altivector` (공개 이미지) | Ubuntu 22.04 기반. Altibase 서버, isql, ODBC 드라이버 포함 |
+| altivector 서버 | Docker Hub `hesslee/altivector` (공개 이미지) | Ubuntu 22.04 기반. Altibase 서버, isql, ODBC 드라이버 포함. 직접 설치용 패키지는 이 저장소의 Release 에 있음 |
 | 테스트 프로그램 | https://github.com/hesslee/VectorDBBench (공개) | 벤치 이미지 빌드 시 내려받아 설치. 사용한 commit 은 `results/env/` 에 기록 |
 | 데이터셋 | `s3://assets.zilliz.com/benchmark/cohere_medium_1m/` | VectorDBBench 가 첫 실행 때 자동으로 내려받음 |

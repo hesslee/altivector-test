@@ -405,13 +405,20 @@ doctor_engine() {
     # 디스크 여유 공간 / 인터넷 접속: 그 장비의 Docker 에서 작은 컨테이너를 실행해 확인한다.
     local out line free desktop host purpose
     desktop="$($d info --format '{{.OperatingSystem}}' 2>/dev/null)"
-    out="$($d run --rm "$PROBE_IMAGE" sh -c 'set -- $(df -kP / | tail -1); echo DF $4; for h in registry-1.docker.io ghcr.io github.com pypi.org files.pythonhosted.org assets.zilliz.com; do if nc -w 5 $h 443 </dev/null >/dev/null 2>&1; then echo OK $h; else echo FAIL $h; fi; done' 2>/dev/null)"
+    out="$($d run --rm "$PROBE_IMAGE" sh -c 'set -- $(df -kP / | tail -1); echo DF $4; m=; for x in avx2 fma; do grep -qw $x /proc/cpuinfo || m=$m.$x; done; echo CPUFLAGS ${m:-ok}; for h in registry-1.docker.io ghcr.io github.com pypi.org files.pythonhosted.org assets.zilliz.com; do if nc -w 5 $h 443 </dev/null >/dev/null 2>&1; then echo OK $h; else echo FAIL $h; fi; done' 2>/dev/null)"
     if [ -z "$out" ]; then
         d_bad "점검용 이미지($PROBE_IMAGE)를 실행하지 못했습니다 — 이 장비에서 Docker Hub 에 접속할 수 없는 것으로 보입니다."
         echo "         직접 확인: docker run --rm $PROBE_IMAGE true      (프록시 환경이면 Docker 의 프록시 설정 필요)"
         return
     fi
     d_ok "Docker Hub 에서 이미지 받기/컨테이너 실행 가능 ($PROBE_IMAGE)"
+    # altivector 서버는 AVX2, FMA 명령을 지원하는 CPU 에서만 시작한다.
+    line="$(printf '%s\n' "$out" | sed -n 's/^CPUFLAGS //p' | head -1)"
+    case "$line" in
+        ok) d_ok "CPU 명령어: AVX2, FMA 지원" ;;
+        '') ;;
+        *)  d_bad "CPU 가 지원하지 않는 명령어:${line//./ } — altivector 서버는 AVX2 와 FMA 를 지원하는 x86_64 CPU 에서만 시작합니다." ;;
+    esac
     free="$(printf '%s\n' "$out" | sed -n 's/^DF \([0-9][0-9]*\).*/\1/p' | head -1)"
     case "$free" in ''|*[!0-9]*) free=0 ;; esac
     free=$((free / 1048576))

@@ -3,20 +3,107 @@
 이 문서는 **심사기관용이 아니라 저장소 관리자용**입니다.
 테스트 키트는 만들어져 있고 실제 장비에서 동작을 확인했습니다. 아래는 계정 권한이나 결정이 필요해서 직접 해야 하는 작업입니다.
 
-- 상태는 2026-12-27 기준입니다. **남은 일은 2, 5, 6단계와 1.7절**입니다.
+- 상태는 2026-12-29 기준입니다. **꼭 해야 할 일은 남아 있지 않습니다.** 외부 테스트 직전에 볼 것은 아래 "외부 테스트 직전에" 를 참고하세요.
 - 명령은 한 줄씩 복사해서 실행하면 되도록 적었습니다. `PowerShell` 이라고 적힌 것은 Windows PowerShell 에서 실행합니다.
 - 끝난 항목은 `[ ]` 를 `[x]` 로 바꿔 가며 표시하세요.
 
 | 단계 | 작업 | 필수 여부 | 상태 |
 |---|---|---|---|
-| [1](#1-altivector-docker-이미지를-docker-hub-에-올리기) | altivector Docker 이미지를 Docker Hub 에 public 으로 올리기 | **필수** | 완료. 1.7절(버전 태그 고정)만 남음 |
-| [2](#2-테스트-파라미터-확정) | 테스트 파라미터와 판정 방식 확정 (`config/test.env.example`) | **필수** (값 확인) | **남음** |
+| [0](#0-새-소스로-다시-만든-이미지와-패키지로-교체-2026-12-29) | 새 소스로 다시 만든 이미지와 패키지로 교체 | **필수** | 완료 (2026-12-29. Docker Hub 의 두 태그와 Release 첨부 파일이 새것임을 확인) |
+| [1](#1-altivector-docker-이미지를-docker-hub-에-올리기) | altivector Docker 이미지를 Docker Hub 에 public 으로 올리기 | **필수** | 완료 (0단계에서 새 이미지로 교체). 1.7절(버전 태그 고정)은 하지 않기로 함 |
+| [2](#2-테스트-파라미터-확정) | 테스트 파라미터와 판정 방식 확정 (`config/test.env.example`) | **필수** (값 확인) | 완료 (2026-12-29 확정) |
 | [3](#3-이-저장소-commit--push) | 이 저장소 commit / push, 공개 설정 | **필수** | 완료 |
-| [4](#4-수동-설치용-패키지를-github-release-에-올리기) | 수동 설치용 패키지를 GitHub Release 에 올리기 | 권장 | 완료 |
-| [5](#5-vectordbbench-버전-고정) | VectorDBBench 버전 고정 (tag) | 권장 | **남음** |
-| [6](#6-공식-사양-장비에서-전체-테스트-1회-수행) | 공식 사양 장비에서 전체 테스트 1회 수행 | **필수** | **남음** (12코어 공유 장비에서는 수행함) |
-| [7](#7-vectordbbench-에서-발견한-문제-수정-완료) | VectorDBBench 에서 발견한 문제와 고친 내용 | 참고 | 수정 완료. 306 QPS 측정 방식 확인만 남음 |
+| [4](#4-수동-설치용-패키지를-github-release-에-올리기) | 수동 설치용 패키지를 GitHub Release 에 올리기 | 권장 | 완료 (0단계에서 새 패키지로 교체) |
+| [5](#5-vectordbbench-버전-고정) | VectorDBBench 버전 고정 (tag) | 선택 | 하지 않기로 함 (`main` 그대로 사용) |
+| [6](#6-공식-사양-장비에서-전체-테스트-1회-수행) | 공식 사양 장비에서 전체 테스트 1회 수행 | 선택 | 12코어 장비의 결과로 갈음 (2026-12-29 결정) |
+| [7](#7-vectordbbench-에서-발견한-문제-수정-완료) | VectorDBBench 에서 발견한 문제와 고친 내용 | 참고 | 수정 완료 |
 | [8](#8-내가-확인한-것과-확인하지-못한-것) | 확인한 것 / 확인하지 못한 것 목록 | 참고 | |
+
+### 외부 테스트 직전에
+
+2026-12-29 에 다음과 같이 정했습니다. 외부 테스트 전까지 서버와 테스트 프로그램을 더 고칠 수 있어서, 버전을 지금 고정하지 않습니다.
+
+- **이미지와 패키지는 계속 `1.0.0` 이름으로 덮어씁니다** (1.7절의 태그 고정은 하지 않음). 키트는 `hesslee/altivector:latest` 를 받습니다.
+  이미지를 다시 올릴 때는 `1.0.0` 과 `latest` 를 **둘 다** push 하고, Release 의 패키지도 같은 이미지에서 꺼낸 것으로 함께 바꿉니다 (0단계의 명령 그대로).
+- **VectorDBBench 는 `main` 을 그대로 씁니다** (5단계의 tag 는 붙이지 않음). 실제로 쓰인 commit 은 `results/env/*_sysinfo.txt` 에 남습니다.
+- **공식 사양(16 core) 장비에서의 수행은 생략합니다** (6단계). 사양이 더 낮은 12코어 공유 장비에서 5개 지표가 모두 기준을 만족했기 때문입니다.
+
+이렇게 두었을 때 외부 테스트 직전에 지킬 것:
+
+- [ ] 마지막으로 이미지·패키지를 올린 뒤에는 **외부 테스트가 끝날 때까지 Docker Hub 의 이미지, Release 의 패키지, VectorDBBench `main` 을 바꾸지 않습니다.**
+  테스트 도중에 바뀌면 장비마다, 날짜마다 다른 것을 받게 됩니다.
+- [ ] 마지막으로 올린 것으로 전체 테스트를 한 번 돌려 봅니다 (지금 올라가 있는 새 이미지로는 소규모 전체 테스트와 이중화 10회만 했고, 공식 조건 전체 수행은 예전 이미지로 한 것입니다. 8장).
+- [ ] 예전 이미지를 받아 둔 장비에서는 `./avtest.sh pull`, `./avtest.sh build` 를 다시 실행합니다.
+
+---
+
+## 0. 새 소스로 다시 만든 이미지와 패키지로 교체 (2026-12-29)
+
+Docker Hub 와 Release 에 올라가 있는 1.0.0 은 altivector `a5895da`(2026-10-04) 소스로 만든 것입니다.
+그 뒤 결함 수정(`9602578`)과 사용자 매뉴얼 정리(`4c8585e`)가 들어갔고, [VECTOR_USER_MANUAL.md](VECTOR_USER_MANUAL.md) 는 새 소스 기준입니다.
+예를 들어 AVX2·FMA 를 지원하지 않는 CPU 에서 메시지를 내고 종료하는 검사는 `9602578` 에서 들어갔습니다.
+그래서 **같은 버전 이름(1.0.0)으로** 이미지와 패키지를 새 소스(`4c8585e`)로 다시 만들어 두었습니다. 올리는 일만 남았습니다.
+
+| 만든 것 | 위치 (이 PC) | 내용 |
+|---|---|---|
+| Docker 이미지 | `hesslee/altivector:1.0.0`, `hesslee/altivector:latest`, `altivector:release` (셋 다 이미지 ID `7839e097565a`, 465 MB) | `altibase -v` 의 빌드 시각 `Dec 29 2026 01:50:03` (UTC), `...-release-GCC11.4.0` |
+| 수동 설치용 패키지 | `dist\altivector-linux-x86_64.tar.gz` (71,525,672 bytes) | 위 이미지에서 꺼낸 것. sha256 `61ee1592021b9e97279bac7fd5e3b472944457269854679a24809945d3d641ae` |
+
+- 예전 1.0.0 이미지(ID `4d6a7c7b81b8`)의 태그 세 개는 이 PC 에서 지웠습니다.
+- 빌드 방법: `git archive` 로 꺼낸 `4c8585e` 소스를 `docker/Dockerfile` 로 빌드해 `altivector:dev-4c8585e` 를 만들고,
+  `docker build --build-arg PACKAGE_IMAGE=altivector:dev-4c8585e -f docker/Dockerfile.release -t altivector:release docker` 로 배포용 이미지를 만들었습니다.
+  **`altivector:dev` (2026-10-04 빌드)는 건드리지 않았습니다.**
+- 새 이미지에서 확인한 것: 서버 기동, HNSW 인덱스와 KNN 검색, `CAST(vec AS VARBYTE(n))`, 디스크 테이블 인덱스의 `ALTER INDEX ... AGING`.
+  CPU 검사 메시지는 AVX2·FMA 가 없는 장비가 없어서 직접 보지 못했습니다.
+
+### 0.1 Docker Hub 의 이미지 교체
+
+- [x] (선택) https://hub.docker.com/repository/docker/hesslee/altivector/tags 에서 예전 `1.0.0`, `latest` 태그 삭제.
+  지우지 않고 push 해도 같은 태그가 새 이미지를 가리키게 됩니다.
+- [x] PowerShell:
+
+```powershell
+docker login -u hesslee
+```
+
+```powershell
+docker push hesslee/altivector:1.0.0
+```
+
+```powershell
+docker push hesslee/altivector:latest
+```
+
+- [x] 확인 (digest 가 바뀌고, 받은 이미지의 빌드 시각이 `Dec 29 2026` 이면 됨). PowerShell:
+
+```powershell
+docker run --rm --entrypoint altibase hesslee/altivector:1.0.0 -v
+```
+
+### 0.2 Release 의 패키지 교체
+
+- [x] `gh` 가 있으면 PowerShell (같은 이름의 첨부 파일을 덮어씀):
+
+```powershell
+gh release upload v1.0.0 dist/altivector-linux-x86_64.tar.gz --repo hesslee/altivector-test --clobber
+```
+
+  `gh` 가 없으면 https://github.com/hesslee/altivector-test/releases/tag/v1.0.0 의 **Edit** 에서 예전 파일을 지우고
+  `dist\altivector-linux-x86_64.tar.gz` 를 끌어다 놓은 뒤 **Update release**.
+- [x] 확인 (크기가 71525672 로 나오면 됨). PowerShell:
+
+```powershell
+curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.0/altivector-linux-x86_64.tar.gz | findstr /i "HTTP content-length"
+```
+
+### 0.3 교체한 뒤에 할 일
+
+- [ ] 예전 이미지를 받아 둔 장비에서는 `./avtest.sh pull` 과 `./avtest.sh build` 를 다시 실행해야 새 이미지가 쓰입니다.
+  수동 설치 장비는 `$HOME/altivector` 를 지우고 `02_get_package.sh`, `03_install_server.sh` 를 다시 실행합니다.
+- [ ] 8장의 측정값(2차 검증, 공식 조건 1회 수행)은 모두 **예전 이미지**로 잰 것입니다. 새 이미지로는 소규모 전체 테스트만 했습니다 (8장).
+  공식 조건 수행(6단계)은 새 이미지로 다시 해야 합니다.
+- [ ] 사용자 매뉴얼을 바이너리 패키지 안에도 넣을지 결정 (지금은 이 저장소의 `docs/VECTOR_USER_MANUAL.md` 에만 있음.
+  altivector 저장소에서 매뉴얼이 바뀌면 이 파일도 다시 복사해야 함).
 
 ---
 
@@ -127,6 +214,8 @@ docker pull hesslee/altivector:1.0.0
 
 ### 1.7 (권장) 테스트 키트가 버전 태그를 쓰도록 고정
 
+**2026-12-29 결정: 하지 않습니다.** 외부 테스트 전까지 이미지를 `1.0.0` 이름으로 계속 덮어쓸 것이므로 태그를 바꿔도 고정되지 않습니다 (맨 위 "외부 테스트 직전에" 참고). 아래는 참고용입니다.
+
 `latest` 는 나중에 이미지를 다시 올리면 내용이 바뀝니다. 심사용으로는 버전 태그로 고정하는 것을 권합니다.
 
 - [ ] `config/test.env.example` 에서 다음 줄을 찾아
@@ -148,7 +237,8 @@ ALTIVECTOR_IMAGE=hesslee/altivector:1.0.0
 
 ## 2. 테스트 파라미터 확정
 
-`config/test.env.example` 의 기본값 가운데 아래 항목은 제가 **임의로 정한 값**입니다. 평가 계획서와 그동안의 튜닝 결과에 맞게 확인하고, 다르면 고쳐 주세요.
+**상태: 확정 (2026-12-29).** 아래 값과 판정 방식을 그대로 쓰기로 했습니다. 공식 사양보다 낮은 12코어 장비에서도 5개 지표가 모두 기준을 만족했습니다.
+이중화 테스트의 벡터 차원만 128 에서 768 로 바꿨습니다. 아래 표는 값을 다시 볼 때를 위해 남겨 둡니다.
 
 | 항목 | 현재 기본값 | 확인할 점 |
 |---|---|---|
@@ -156,12 +246,12 @@ ALTIVECTOR_IMAGE=hesslee/altivector:1.0.0
 | `HNSW_PARALLEL` | (비어 있음) | 인덱스 생성 병렬도를 지정해 왔다면 그 값 |
 | `DB_MEM_MAX_DB_SIZE`, `DB_BUFFER_AREA_SIZE` | `20G`, `2G` | 정리해 주신 수동 설치 메모의 값을 그대로 썼습니다 |
 | `SEARCH_NUM_CONCURRENCY` | `1,5,10,20,30,40,60,80` | VectorDBBench 기본값. 지표 판정에는 쓰이지 않고(직렬 검색 값 사용) 참고용 최대 QPS 에만 영향. 줄이면 회차당 시간이 줄어듦 |
-| `STREAM_CONCURRENCIES` | `5,10` | VectorDBBench 스트리밍 케이스 기본값. QPS 는 이 중 최댓값이므로 **306 QPS 달성 여부에 직접 영향**. 평소 측정하던 동시 접속 수로 맞출 것 |
+| `STREAM_CONCURRENCIES` | `5,10` | VectorDBBench 스트리밍 케이스 기본값. QPS 는 이 중 최댓값. **확인 완료 (2026-12-29): 기본값 그대로 사용** |
 | `STREAM_DATASET`, `STREAM_PRELOAD_ROWS` | `CohereMedium`, `900000` | Cohere 100만 건 중 90만 건을 먼저 적재하고 마지막 10만 건을 초당 500 row 로 삽입 (2026-12-25 결정, 7.5절) |
 | `STREAM_SEARCH_STAGES` | `0.5,0.8` | VectorDBBench 기본값. 초당 삽입하는 10만 건에 대한 비율 (95만 건, 98만 건 시점) |
 | `STREAM_PRECREATE_INDEX` | `1` | `STREAM_PRELOAD_ROWS=0` 일 때만 쓰임. 삽입 전에 빈 HNSW 인덱스를 만들어 둠. 사전 적재를 쓰면 적재 직후에 인덱스를 만듦 |
 | `STREAM_OPTIMIZE_AFTER_WRITE` | `0` | 삽입 완료 후 인덱스 재생성 + 재측정 생략(시간 절약). 지표는 "삽입 중" QPS 이므로 판정과 무관 |
-| `REPL_LAG_DIM`, `REPL_SYNC_DIM` | `128`, `128` | 테스트 프로그램의 기본값. 측정방법이 "상동(768차원)" 이므로 **768 로 해야 하는지** 판단 필요 |
+| `REPL_LAG_DIM`, `REPL_SYNC_DIM` | `768`, `768` | 검색·스트리밍과 같은 차원으로 맞춤 (2026-12-29 결정. 테스트 프로그램의 기본값은 128). 768 로 10회 수행: 일치율 100 %, 복제 지연 0.016 초 (8장) |
 | `REPL_SYNC_LOADERS` × `REPL_SYNC_RATE_PER_LOADER` | `10` × `50` = 500 row/s | 테스트 프로그램 기본값은 10 × 500 (스레드당 500) 입니다. 평가지표 문구("초당 500row")에 맞춰 합계 500 으로 낮췄습니다. 로컬 확인 시 실제 약 460 row/s |
 
 판정 방식도 제가 정한 것이니 확인해 주세요 (자세한 설명은 [RESULTS_GUIDE.md](RESULTS_GUIDE.md)).
@@ -254,6 +344,8 @@ curl.exe -sIL https://github.com/hesslee/altivector-test/releases/download/v1.0.
 
 ## 5. VectorDBBench 버전 고정
 
+**2026-12-29 결정: 하지 않고 `main` 을 그대로 씁니다** (맨 위 "외부 테스트 직전에" 참고). 아래는 참고용입니다.
+
 벤치 이미지는 빌드할 때마다 `VDBBENCH_REF` (기본 `main`) 가 가리키는 최신 commit 을 받습니다 (수동 설치의 4단계 스크립트도 같음). `main` 에 commit 이 더 쌓이면 심사 시점마다 테스트 프로그램이 달라질 수 있으므로,
 심사용 버전에 tag 를 붙이고 그 tag 를 쓰게 하는 것을 권합니다. (사용된 commit 은 어느 경우든 `results/env/*_sysinfo.txt` 에 기록됩니다.)
 
@@ -291,10 +383,10 @@ VDBBENCH_REF=altivector-test-v1
 ## 6. 공식 사양 장비에서 전체 테스트 1회 수행
 
 공식 조건(Cohere 1M, 10회 반복)의 전체 수행은 12코어 공유 장비 2대(30 GB, 46 GB)에서 한 번 해 보았습니다 (8장 "공식 조건 1회 수행").
-공식 사양(16 core / 64 GB 장비 2대)에서의 수행은 심사 전에 반드시 한 번 해 보셔야 합니다.
+**2026-12-29 결정: 공식 사양(16 core / 64 GB 장비 2대)에서의 수행은 생략하고 12코어 장비의 결과로 갈음합니다.** 아래는 공식 사양 장비에서 돌려 볼 일이 생길 때를 위해 남겨 둡니다.
 
-- [ ] 서버/클라이언트 장비(Ubuntu, Docker 설치)를 준비하고 [TEST_GUIDE_DOCKER.md](TEST_GUIDE_DOCKER.md) 대로 진행
-- [ ] 구성 B (장비마다 따로 실행) 또는 구성 C (ssh 원격) 가운데 심사 때 쓸 방식으로 수행
+- [ ] Linux 장비 2대(Ubuntu 또는 Rocky Linux, Docker 설치)를 준비하고 [TEST_GUIDE_DOCKER.md](TEST_GUIDE_DOCKER.md) 대로 진행
+- [ ] 방법 1 (한 장비에서 ssh 로 조작) 또는 방법 2 (장비마다 따로 실행) 가운데 심사 때 쓸 방식으로 수행
 - [ ] `NETWORK_MODE` 는 심사 때 쓸 값으로 수행 (`bridge`, `host` 모두 실제 장비에서 확인했습니다. 공식 조건 10회는 `bridge` 로 수행)
 - [ ] 수동 설치 방식([TEST_GUIDE_MANUAL.md](TEST_GUIDE_MANUAL.md))도 실제 Ubuntu 장비에서 한 번 수행
 - [ ] 수행 후 확인할 것
@@ -323,8 +415,7 @@ VDBBENCH_REF=altivector-test-v1
 - 스트리밍 옵션을 주지 않으면 VectorDBBench 는 예전과 똑같이 동작합니다 (Cohere 100K, 초당 500 row).
 - Altibase 는 스트리밍 케이스에서 따로 지정하지 않아도 "삽입 전에 인덱스 생성"이 기본입니다. 그 밖의 케이스는 예전대로 적재 후 생성입니다.
 - 개발 장비에서 `ALTIBASE_HOME` 없이 `tests/altibase_failback_sync.py` 를 실행하면 이제 설정하라는 안내와 함께 종료합니다.
-- **확인 부탁**: 그동안 306 QPS 를 어떤 방식(데이터셋, 인덱스 생성 시점, 동시 접속 수)으로 측정해 오셨는지와 지금 방식
-  (7.5절: Cohere 100만 건 중 90만 건 사전 적재, 마지막 10만 건 삽입, 동시 접속 5·10)이 같은지 확인해 주세요. 다르면 `config/test.env` 의 `STREAM_*` 값으로 맞출 수 있습니다.
+- 306 QPS 측정 방식은 확인을 마쳤습니다 (2026-12-29). 데이터는 90만 건 사전 적재 후 마지막 10만 건 삽입(7.5절), 동시 접속 수는 VectorDBBench 기본값 `5,10` 을 그대로 씁니다.
 
 ### 7.4 이중화 테스트를 노드마다 서버(컨테이너) 하나로
 
@@ -393,6 +484,9 @@ VDBBENCH_REF=altivector-test-v1
 | 실제 Ubuntu 장비(22.04 / 24.04 / 26.04)에서의 수행 | 실제 장비는 Rocky Linux 9.7 만 확인. Ubuntu 는 컨테이너에서 설치 스크립트와 수동 설치만 확인 |
 ### 실제 장비에서 확인한 것 (2026-12-24~25, Rocky Linux 9.7, 12코어)
 
+> 아래 기록의 "구성 A / B / C" 는 당시 안내서의 이름입니다. 구성 A 는 장비 1대, 구성 B 는 지금의 방법 2(장비마다 따로 실행),
+> 구성 C 는 ssh 로 조작하는 방식(지금의 방법 1, 또는 제3의 장비에서 조작)입니다.
+
 저장소 받기부터 Docker 설치(`tools/install_docker_rocky.sh`), `doctor`, `pull`, `build`, 테스트, `report`, 정리까지 안내서 순서대로 수행했습니다.
 모든 시나리오에서 5개 지표가 `합격` 으로 나왔습니다. 장비는 다른 사용자의 Altibase 가 함께 떠 있는 공유 장비입니다.
 
@@ -457,6 +551,41 @@ Windows PC 를 거치지 않고, 두 Linux 장비 사이의 ssh 키 로그인만
   소규모로 스트리밍까지 보려면 `STREAM_INSERT_RATE` 를 100 정도로 낮춰야 합니다.
 - 끝난 뒤 두 장비의 키트 컨테이너와 수동 설치 인스턴스는 내렸고, 데이터셋 볼륨 `avtest_avt_dataset` 만 남겼습니다.
 
+### 새 이미지(2026-12-29 빌드)로 소규모 전체 테스트 (2026-12-29)
+
+새로 만든 `hesslee/altivector:1.0.0`(이미지 ID `7839e097565a`)을 두 Linux 장비에 직접 옮겨 넣고(`docker save` / `docker load`, Docker Hub 를 거치지 않음),
+안내서의 방법 1 설정 그대로 돌렸습니다: 클라이언트 장비에서 `SERVER_DOCKER_HOST=ssh://…`, `CLIENT_DOCKER_HOST`·`STANDBY_DOCKER_HOST` 는 비움,
+`REPL_MASTER_ADDR`·`REPL_STANDBY_ADDR` 설정, `NETWORK_MODE=host`, 안내서 7장의 소규모 설정. `doctor` → `build` → `test all`.
+
+| 지표 | 측정값 | 유효 수행 횟수 | 판정 |
+|---|---|---|---|
+| 1. Latency (직렬 검색 평균) | 1.85 ms | 2/2 | 합격 |
+| 2. Recall@10 | 99.42 % | 2/2 | 합격 |
+| 3. 스트리밍 QPS (초당 100 row 삽입 중 최솟값) | 1,916.2 QPS | 1/1 | 합격 |
+| 4. Failover 후 일치율 | 100 % (2,840 row / 2,550 row) | 2/2 | 합격 |
+| 5. 복제 지연 | 0.008 초 | 2/2 | 합격 |
+
+- `test all` 한 번으로 끝까지 돌았고 19분 걸렸습니다. 결과표의 노드 배치에 두 장비의 주소가 찍혔습니다.
+- `avt-db` 와 `avt-bench` 안의 `altibase -v` 가 모두 `Dec 29 2026 01:50:03` 빌드로 나왔습니다 (벤치 이미지가 새 서버 이미지 위에 빌드됨).
+- `doctor` 의 새 점검 항목이 세 곳(서버, 대기 서버, 클라이언트) 모두 `[정상] CPU 명령어: AVX2, FMA 지원` 으로 나왔습니다.
+- OpenAI 5만 건 소규모 설정이므로 **공식 수치가 아닙니다.** 새 이미지로 공식 조건(Cohere 100만 건, 10회)은 아직 돌리지 않았습니다.
+- `pull` 은 실행하지 않았습니다 (Docker Hub 에는 아직 예전 이미지가 있어서 받으면 예전 것으로 바뀜).
+  두 장비에는 새 이미지가 `hesslee/altivector:1.0.0`, `:latest` 로 들어 있습니다.
+- 수동 설치 경로는 새 패키지로 다시 돌리지 않았습니다.
+
+### 이중화 테스트를 768차원으로 수행 (2026-12-29)
+
+`REPL_LAG_DIM`, `REPL_SYNC_DIM` 기본값을 768 로 바꾼 뒤, 새 이미지와 안내서의 방법 1 설정(`NETWORK_MODE=host`, 마스터 46 GB 장비, 대기 30 GB 장비)으로
+`test repl-lag`, `test repl-sync` 를 공식 횟수(10회)로 돌렸습니다.
+
+| 지표 | 768차원 (10회) | 참고: 128차원 때 |
+|---|---|---|
+| 4. Failover 후 일치율 | 100 % (10/10, 회차당 2,550 ~ 4,350 row) | 100 % |
+| 5. 복제 지연 | 0.016 초 (10/10, 회차별 0.012 ~ 0.021 초) | 0.005 ~ 0.008 초 |
+
+- 1,000 row 삽입 시간은 평균 0.072 초였습니다. 복제 지연은 128차원 때의 2~3배지만 기준(1초)에는 여유가 큽니다.
+- 검색·스트리밍은 이 수행에 포함하지 않았습니다.
+
 ### 참고: 소규모 확인 때의 결과표 (공식 수치 아님)
 
 데이터셋 OpenAI 50K(1536차원), 반복 2회(스트리밍 1회, 초당 100 row), Windows Docker Desktop 에서 서버와 클라이언트를 한 PC 에 띄운 결과입니다.
@@ -477,7 +606,8 @@ Windows PC 를 거치지 않고, 두 Linux 장비 사이의 ssh 키 로그인만
 | `config\test.env` | 공식 조건 값에 검증에 쓴 두 장비의 주소(구성 C)를 넣은 상태. git 에는 올라가지 않음 |
 | `results\`, `results.official-preload\` | 공식 조건 1회 수행(90만 건 사전 적재 방식)의 결과표와 원천자료. git 에는 올라가지 않음 |
 | `results.official-oldstream\` | 같은 수행에서 스트리밍만 예전 방식(Cohere 10만 건)으로 잰 결과. 비교용 |
-| `dist\altivector-linux-x86_64.tar.gz` | `altivector:release` 에서 꺼낸 패키지 (4단계에서 사용) |
+| `dist\altivector-linux-x86_64.tar.gz` | 새 `altivector:release`(2026-12-29) 에서 꺼낸 패키지 (0단계에서 사용) |
+| Docker 이미지 `altivector:dev-4c8585e` | 새 소스로 빌드한 개발용 이미지 (751 MB). 배포용 이미지를 다시 만들 때의 바탕. `altivector:dev` 는 예전 그대로 |
 | Docker 이미지 `altivector-test-bench:local` | 벤치 이미지 (약 3.6 GB) |
 | Docker 볼륨 `avtest_avt_dataset` 등 | 내려받은 데이터셋(약 450 MB), DB 데이터, 결과. 지우려면 `.\avtest.cmd clean --all` |
 | 컨테이너 | 이 PC 와 두 장비 모두 키트 컨테이너는 종료·삭제함. 두 장비에는 데이터셋 볼륨(`avtest_avt_dataset`)과 수동 설치 폴더가 남아 있음 |

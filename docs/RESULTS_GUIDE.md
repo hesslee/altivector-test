@@ -193,21 +193,12 @@ grep "cycle" results/repl_lag/output.log
 - 사용한 서버 이미지 이름
 - 테스트에 적용된 설정값 전체
 
-Docker 방식에서는 컨테이너 안에서 본 값입니다. Linux 장비에서는 장비의 CPU·메모리가 그대로 보이고,
-Windows Docker Desktop 에서는 WSL2 가상머신에 할당된 자원이 보입니다.
+Docker 방식에서는 컨테이너 안에서 본 값입니다. Linux 장비에서는 장비의 CPU·메모리가 그대로 보입니다.
 
 `server_sysinfo.txt` 는 이중화 마스터 노드 컨테이너(`avt-repl1`)에서 기록한 것으로, 벤치마크 DB 컨테이너(`avt-db`)와 같은 장비입니다.
 
 ## 5. 결과를 제출용으로 묶기
 
-Ubuntu:
-
 ```bash
 tar czf altivector-test-results.tar.gz results
-```
-
-Windows PowerShell:
-
-```powershell
-Compress-Archive -Path results -DestinationPath altivector-test-results.zip
 ```

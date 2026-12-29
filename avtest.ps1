@@ -456,7 +456,7 @@ function Test-Engine([string]$name, [string]$dockerHost) {
     if ($os -ne 'linux') { return }
 
     # 디스크 여유 공간 / 인터넷 접속: 그 장비의 Docker 에서 작은 컨테이너를 실행해 확인한다.
-    $probe = 'set -- $(df -kP / | tail -1); echo DF $4; for h in registry-1.docker.io ghcr.io github.com pypi.org files.pythonhosted.org assets.zilliz.com; do if nc -w 5 $h 443 </dev/null >/dev/null 2>&1; then echo OK $h; else echo FAIL $h; fi; done'
+    $probe = 'set -- $(df -kP / | tail -1); echo DF $4; m=; for x in avx2 fma; do grep -qw $x /proc/cpuinfo || m=$m.$x; done; echo CPUFLAGS ${m:-ok}; for h in registry-1.docker.io ghcr.io github.com pypi.org files.pythonhosted.org assets.zilliz.com; do if nc -w 5 $h 443 </dev/null >/dev/null 2>&1; then echo OK $h; else echo FAIL $h; fi; done'
     $desktop = [string](Invoke-DockerOn $dockerHost @('info', '--format', '{{.OperatingSystem}}') 2>$null)
     $out = @(Invoke-DockerOn $dockerHost @('run', '--rm', $ProbeImage, 'sh', '-c', $probe) 2>$null)
     if ($LASTEXITCODE -ne 0 -or $out.Count -eq 0) {
@@ -465,6 +465,13 @@ function Test-Engine([string]$name, [string]$dockerHost) {
         return
     }
     D-Ok "Docker Hub 에서 이미지 받기/컨테이너 실행 가능 ($ProbeImage)"
+    # altivector 서버는 AVX2, FMA 명령을 지원하는 CPU 에서만 시작한다.
+    foreach ($line in $out) {
+        if ([string]$line -match '^CPUFLAGS (\S+)') {
+            if ($Matches[1] -eq 'ok') { D-Ok 'CPU 명령어: AVX2, FMA 지원' }
+            else { D-Bad "CPU 가 지원하지 않는 명령어:$($Matches[1] -replace '\.', ' ') — altivector 서버는 AVX2 와 FMA 를 지원하는 x86_64 CPU 에서만 시작합니다." }
+        }
+    }
     $what = 'Docker 데이터 디스크 여유 공간'
     if ($desktop -like '*Docker Desktop*') { $what = 'Docker 데이터 디스크(Docker Desktop 가상 디스크) 여유 공간' }
     $kb = [int64]0
