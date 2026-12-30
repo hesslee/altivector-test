@@ -53,7 +53,7 @@ def stream_case_config():
         "dataset_rows": total,
         "preload_rows": preload,
         "insert_rate": c.env_int("STREAM_INSERT_RATE", 500),
-        "search_stages": [float(x) for x in c.env("STREAM_SEARCH_STAGES", "0.4,0.7").split(",") if x.strip()],
+        "search_stages": [float(x) for x in c.env("STREAM_SEARCH_STAGES", "0.2,0.6").split(",") if x.strip()],
         "concurrencies": [int(x) for x in c.env("STREAM_CONCURRENCIES", "5,10").split(",") if x.strip()],
         "optimize_after_write": c.env("STREAM_OPTIMIZE_AFTER_WRITE", "0") == "1",
         "read_dur_after_write": c.env_int("STREAM_READ_DUR_AFTER_WRITE", 30),
