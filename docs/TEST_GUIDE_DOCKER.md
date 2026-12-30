@@ -640,7 +640,7 @@ STREAM_REPEAT=1
 - 하는 일: VectorDBBench 의 스트리밍 케이스(`StreamingPerformanceCase`)를 실행합니다. 회차마다
   1. Cohere 100만 건 가운데 앞쪽 90만 건을 속도 제한 없이 적재하고 HNSW 인덱스를 만듭니다 (`STREAM_PRELOAD_ROWS=900000`)
   2. 나머지 10만 건을 초당 500 row 로 계속 삽입합니다 (200초)
-  3. 그 10만 건의 20 %, 60 % 가 들어간 시점, 즉 테이블에 92만 건, 96만 건이 있는 시점에 삽입을 계속하면서 동시 검색 QPS 를 잽니다
+  3. 그 10만 건의 40 % 가 들어간 시점, 즉 테이블에 94만 건이 있는 시점에 삽입을 계속하면서 동시 검색 QPS 를 잽니다
   4. 다 넣은 뒤(100만 건) 한 번 더 잽니다 (참고값)
 
   이를 10회 반복합니다.
@@ -651,10 +651,10 @@ STREAM_REPEAT=1
 - 화면 마지막 요약:
 
   ```
-  [streaming] 1회차: 20%: 520.3 QPS, 60%: 498.7 QPS, 100%: 610.2 QPS
+  [streaming] 1회차: 40%: 520.3 QPS, 100%: 610.2 QPS
   ```
 
-  `20%`, `60%` 가 삽입이 진행되는 중의 값이고, `100%` 는 삽입이 끝난 뒤의 참고값입니다.
+  `40%` 가 삽입이 진행되는 중의 값이고, `100%` 는 삽입이 끝난 뒤의 참고값입니다.
   비율은 초당 500 row 로 삽입하는 10만 건에 대한 것입니다 (먼저 적재한 90만 건은 세지 않음).
 - 원천자료 (`results/streaming/`)
 
@@ -662,7 +662,7 @@ STREAM_REPEAT=1
   |---|---|
   | `summary.json` | 회차별·단계별 QPS 와 평균 |
   | `run_NN/command.txt` | 그 회차에 실제로 실행한 VectorDBBench 명령 (데이터셋, 사전 적재 건수, 삽입 속도, 측정 시점, 인덱스 생성 시점이 옵션으로 보임) |
-  | `run_NN/console.log` | 화면 출력 전체. `Preload insert done`, `Insert 20% done`, `max_qps=` 등 |
+  | `run_NN/console.log` | 화면 출력 전체. `Preload insert done`, `Insert 40% done`, `max_qps=` 등 |
   | `run_NN/vdbbench_result/Altibase/result_*.json` | `st_search_stage_list`(측정 시점), `st_max_qps_list_list`(시점별 최대 QPS), `st_recall_list` |
 
 - 삽입 속도가 실제로 초당 500 row 였는지는 `console.log` 의 삽입 진행 로그와,
@@ -797,7 +797,7 @@ isql 을 끝낼 때는 `quit;` 를 입력합니다.
 | `STREAM_DATASET` | `CohereMedium` | 스트리밍 테스트 데이터셋 (Cohere 100만 건, 768차원) |
 | `STREAM_PRELOAD_ROWS` | `900000` | 속도 제한 없이 먼저 적재해 둘 row 수. 나머지를 초당 삽입하면서 측정. `0` 이면 빈 테이블에 전체를 삽입 (VectorDBBench 의 `--streaming-preload-rows`) |
 | `STREAM_INSERT_RATE` | `500` | 초당 삽입 row 수 |
-| `STREAM_SEARCH_STAGES` | `0.2,0.6` | QPS 를 재는 시점 (초당 삽입하는 row 의 진행률). 각 시점 뒤에 80초씩 남도록 정한 값 |
+| `STREAM_SEARCH_STAGES` | `0.4` | QPS 를 재는 시점 (초당 삽입하는 row 의 진행률). 그 뒤로 삽입이 120초 더 이어져 동시 접속 수마다 약 43초씩 측정 |
 | `STREAM_CONCURRENCIES` | `5,10` | 동시 검색 접속 수. QPS 는 이 중 최댓값 |
 | `STREAM_PRECREATE_INDEX` | `1` | (`STREAM_PRELOAD_ROWS=0` 일 때만) 삽입 전에 빈 테이블에 HNSW 인덱스를 만들어 둠 (VectorDBBench 의 `--create-index-before-load`) |
 | `REPL_LAG_ROWS` | `1000` | 회차당 삽입 row 수 |
