@@ -98,15 +98,15 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 
 | 항목 | 내용 |
 |---|---|
-| 측정 방법 | VectorDBBench 의 `StreamingPerformanceCase`. Cohere 100만 건 가운데 90만 건을 먼저 적재하고 인덱스를 만든 뒤, 별도 프로세스가 나머지 10만 건을 초당 500 row 의 일정한 속도로 계속 삽입하는 동안, 그 10만 건의 50 %, 80 % 가 삽입된 시점(테이블에 95만 건, 98만 건)마다 동시 접속 5개, 10개로 각각 검색을 수행하여 QPS 를 측정 |
-| 단계 값 | 그 시점의 동시 접속 수별 QPS 가운데 최댓값 — `result_*.json` 의 `st_max_qps_list_list[i]` (`st_search_stage_list[i]` 가 50, 80 인 항목) |
-| 결과표 값 | 단계(50 %, 80 %)별로 10회 평균을 내고, **그중 낮은 쪽** |
+| 측정 방법 | VectorDBBench 의 `StreamingPerformanceCase`. Cohere 100만 건 가운데 90만 건을 먼저 적재하고 인덱스를 만든 뒤, 별도 프로세스가 나머지 10만 건을 초당 500 row 의 일정한 속도로 계속 삽입하는 동안, 그 10만 건의 40 %, 70 % 가 삽입된 시점(테이블에 94만 건, 97만 건)마다 동시 접속 5개, 10개로 각각 검색을 수행하여 QPS 를 측정 |
+| 단계 값 | 그 시점의 동시 접속 수별 QPS 가운데 최댓값 — `result_*.json` 의 `st_max_qps_list_list[i]` (`st_search_stage_list[i]` 가 40, 70 인 항목) |
+| 결과표 값 | 단계(40 %, 70 %)별로 10회 평균을 내고, **그중 낮은 쪽** |
 | 합격 기준 | 306 QPS 이상 |
 | 참고값 | 단계 `100` = 삽입이 모두 끝난 직후의 QPS. 삽입 중이 아니므로 판정에 쓰지 않음 |
 
 삽입이 실제로 계속되고 있었는지 확인하는 방법:
 
-- `console.log` 에서 `Insert 50% done`, `Insert 80% done` 줄과 그 직후의 검색 시작 로그의 시각
+- `console.log` 에서 `Insert 40% done`, `Insert 70% done` 줄과 그 직후의 검색 시작 로그의 시각
 - `summary.json` 의 `insert_duration_s`(초당 삽입 구간의 실제 소요 시간) ≈ `ideal_insert_duration_s`(초당 삽입한 row 수 ÷ 500).
   10만 건이면 200초
 - 먼저 적재한 건수와 소요 시간: `summary.json` 의 `preload_rows`, `preload_insert_duration_s`, `preload_optimize_duration_s`
@@ -119,7 +119,7 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 ```
 vectordbbench altibasehnsw --case-type StreamingPerformanceCase
     --dataset-with-size-type "Medium Cohere (768dim, 1M)"
-    --streaming-insert-rate 500 --streaming-search-stages 0.5,0.8 --streaming-concurrencies 5,10
+    --streaming-insert-rate 500 --streaming-search-stages 0.4,0.7 --streaming-concurrencies 5,10
     --streaming-preload-rows 900000 --skip-create-index-before-load --create-index-after-load ...
 ```
 
