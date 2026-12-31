@@ -112,6 +112,17 @@ grep -h '"recall"' results/search/run_*/vdbbench_result/Altibase/result_*.json
 - 먼저 적재한 건수와 소요 시간: `summary.json` 의 `preload_rows`, `preload_insert_duration_s`, `preload_optimize_duration_s`
   (`console.log` 의 `Preload insert done`, `Preload optimize done` 줄)
 
+**삽입 중 단계의 Recall 이 낮게 나오는 이유**
+
+`summary.json` 의 `stage_averages` 에는 단계별 Recall(`avg_recall`)도 들어 있는데, 삽입 중인 단계 `40` 의 값은 약 92 % 로
+단계 `100`(약 97.6 %)이나 지표 2(검색 테스트)보다 낮습니다. 검색 품질이 떨어진 것이 아니라 측정 방식에서 나오는 값입니다.
+
+- VectorDBBench 는 모든 단계에서 데이터셋의 정답 파일, 곧 **100만 건이 모두 들어 있을 때의 최근접 이웃**과 비교합니다. 단계별로 정답을 다시 구하지 않습니다.
+- 단계 `40` 에서는 테이블에 94만 건만 있으므로, 정답 이웃의 약 6 % 는 아직 삽입되지 않은 row 입니다. 이 시점의 Recall 은 인덱스가 완벽해도 약 94 % 를 넘을 수 없습니다.
+- 100만 건일 때의 Recall 97.6 % 에 0.94 를 곱하면 약 91.8 % 로, 실측값(약 92 %)과 맞습니다.
+
+Recall 의 합격 여부는 지표 2 에서 100만 건을 모두 적재한 상태로 판정하며, 지표 3 의 판정에는 QPS 만 씁니다.
+
 **실행하는 명령**
 
 `bench/run_streaming.py` 는 VectorDBBench 의 표준 명령을 회차마다 한 번씩 실행합니다. 측정 조건은 모두 명령행 옵션입니다.
